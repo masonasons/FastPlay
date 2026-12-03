@@ -644,4 +644,13 @@ if(APPLE AND NOT FASTPLAY_IOS)
     add_custom_command(TARGET FastPlay POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/docs
             $<TARGET_BUNDLE_CONTENT_DIR:FastPlay>/Resources/docs)
+
+    # A smaller app (39 MB to 29): leave out the code nothing calls (most of it in the
+    # static libraries: FFmpeg, wxWidgets), and outside Debug builds, the symbol names.
+    # Crash reports then show addresses, not function names. strip keeps the ad-hoc
+    # signature the linker gives the arm64 code, which it needs to run.
+    target_link_options(FastPlay PRIVATE -Wl,-dead_strip)
+    add_custom_command(TARGET FastPlay POST_BUILD
+        COMMAND "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_STRIP};$<TARGET_FILE:FastPlay>>"
+        COMMAND_EXPAND_LISTS)
 endif()
