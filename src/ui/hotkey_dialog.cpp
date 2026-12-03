@@ -52,12 +52,9 @@ public:
         m_global->SetValue(data.global);
         sizer->Add(m_global, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10);
 
-        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-        auto* ok = new wxButton(this, wxID_OK, "OK");
-        ok->SetDefault();
-        buttons->Add(ok, 0, wxRIGHT, 6);
-        buttons->Add(new wxButton(this, wxID_CANCEL, "Cancel"));
-        sizer->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 10);
+        // OK and Cancel in the order each system puts them (Cancel first on the Mac)
+        auto* buttons = CreateStdDialogButtonSizer(wxOK | wxCANCEL);
+        sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 10);
 
         // Set hotkey field (only Ctrl, Alt and Shift can be entered; on macOS
         // Command, Option, Shift and Control)

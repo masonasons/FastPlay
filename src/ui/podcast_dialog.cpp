@@ -98,10 +98,6 @@ public:
         auto* passLabel = new wxStaticText(this, wxID_ANY, "&Password:");
         m_password = new wxTextCtrl(this, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_PASSWORD);
         auto* authHint = new wxStaticText(this, wxID_ANY, "(Leave blank if feed doesn't require authentication)");
-        auto* ok = new wxButton(this, wxID_OK, "OK");
-        auto* cancel = new wxButton(this, wxID_CANCEL, "Cancel");
-        ok->SetDefault();
-
         auto* grid = new wxFlexGridSizer(2, 5, 6);
         grid->AddGrowableCol(1);
         grid->Add(urlLabel, 0, wxALIGN_CENTER_VERTICAL);
@@ -117,13 +113,12 @@ public:
         grid->AddSpacer(0);
         grid->Add(authHint);
 
-        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-        buttons->Add(ok, 0, wxRIGHT, 6);
-        buttons->Add(cancel);
+        // OK and Cancel in the order each system puts them (Cancel first on the Mac)
+        auto* buttons = CreateStdDialogButtonSizer(wxOK | wxCANCEL);
 
         auto* sizer = new wxBoxSizer(wxVERTICAL);
         sizer->Add(grid, 1, wxEXPAND | wxALL, 10);
-        sizer->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 10);
+        sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 10);
         SetSizerAndFit(sizer);
         CentreOnParent();
 

@@ -23,12 +23,9 @@ public:
         m_edit = new wxTextCtrl(this, wxID_ANY, "", wxDefaultPosition, wxSize(width, -1));
         sizer->Add(m_edit, 0, wxEXPAND | wxALL, 10);
 
-        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-        auto* ok = new wxButton(this, wxID_OK, "OK");
-        ok->SetDefault();
-        buttons->Add(ok, 0, wxRIGHT, 6);
-        buttons->Add(new wxButton(this, wxID_CANCEL, "Cancel"));
-        sizer->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 10);
+        // OK and Cancel in the order each system puts them (Cancel first on the Mac)
+        auto* buttons = CreateStdDialogButtonSizer(wxOK | wxCANCEL);
+        sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 10);
 
         SetSizerAndFit(sizer);
         CentreOnParent();

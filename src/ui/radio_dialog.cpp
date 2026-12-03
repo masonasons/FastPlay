@@ -58,12 +58,10 @@ public:
         grid->Add(new wxStaticText(this, wxID_ANY, "(e.g., http://stream.example.com:8000/radio.mp3)"));
         sizer->Add(grid, 0, wxEXPAND | wxALL, 10);
 
-        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-        auto* ok = new wxButton(this, wxID_OK, "OK");
-        ok->SetDefault();
-        buttons->Add(ok, 0, wxRIGHT, 6);
-        buttons->Add(new wxButton(this, wxID_CANCEL, "Cancel"));
-        sizer->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 10);
+        // OK and Cancel in the order each system puts them (Cancel first on the Mac)
+        auto* buttons = CreateStdDialogButtonSizer(wxOK | wxCANCEL);
+        auto* ok = buttons->GetAffirmativeButton();
+        sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 10);
 
         SetSizerAndFit(sizer);
         CentreOnParent();
