@@ -394,7 +394,10 @@ void OptionsDialog::BuildPlaybackPage(wxNotebook* book) {
         m_rememberPos->SetSelection(posIndex);
     }
 
+#ifndef __WXOSX__
+    // On the Mac, macOS brings FastPlay forward when it opens a file, and its window always comes back.
     m_bringToFront = AddCheck(page, sizer, "&Bring window to front when opening files", g_bringToFront);
+#endif
     m_loadFolder = AddCheck(page, sizer, "&Load all files in folder when opening single file", g_loadFolder);
 #ifndef __WXOSX__
     // On the Mac, minimizing always goes to the Dock; Hide to Menu Bar is in the File menu.
@@ -406,7 +409,10 @@ void OptionsDialog::BuildPlaybackPage(wxNotebook* book) {
     m_autoAdvance = AddCheck(page, sizer, "Auto-ad&vance to next playlist item", g_autoAdvance);
     m_playlistFollow = AddCheck(page, sizer, "&Follow playback in playlist dialog", g_playlistFollowPlayback);
     m_checkUpdates = AddCheck(page, sizer, "Check for &updates on startup", g_checkForUpdates);
+#ifndef __WXOSX__
+    // macOS runs one FastPlay only.
     m_multiInstance = AddCheck(page, sizer, "Allow &multiple instances", g_allowMultipleInstances);
+#endif
     m_registerFileTypes = AddCheck(page, sizer, "Register all supported &file types", g_registerFileTypes);
 
     m_rewindOnPause = AddEdit(page, AddRow(sizer), "Re&wind on pause (ms):",
@@ -1122,7 +1128,7 @@ void OptionsDialog::OnOK(wxCommandEvent&) {
     g_rememberState = m_rememberState->GetValue();
 
     // Get bring to front setting
-    g_bringToFront = m_bringToFront->GetValue();
+    if (m_bringToFront) g_bringToFront = m_bringToFront->GetValue();
     g_loadFolder = m_loadFolder->GetValue();
     if (m_minimizeToTray) g_minimizeToTray = m_minimizeToTray->GetValue();
     g_showTitleInWindow = m_showTitle->GetValue();
@@ -1130,7 +1136,7 @@ void OptionsDialog::OnOK(wxCommandEvent&) {
     g_autoAdvance = m_autoAdvance->GetValue();
     g_playlistFollowPlayback = m_playlistFollow->GetValue();
     g_checkForUpdates = m_checkUpdates->GetValue();
-    g_allowMultipleInstances = m_multiInstance->GetValue();
+    if (m_multiInstance) g_allowMultipleInstances = m_multiInstance->GetValue();
     UpdateWindowTitle();  // Apply immediately
 
     {

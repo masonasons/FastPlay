@@ -1195,7 +1195,13 @@ void MainFrame::OnBatchTimer(wxTimerEvent&) {
         g_pendingFiles.clear();
     }
     PlayTrack(startIndex);
-    if (g_bringToFront) {
+#ifdef __WXOSX__
+    // As with any Mac app, a file opened in FastPlay shows its window.
+    const bool bringToFront = true;
+#else
+    const bool bringToFront = g_bringToFront;
+#endif
+    if (bringToFront) {
         if (!IsShown()) {
             RestoreFromTray();
         } else {
