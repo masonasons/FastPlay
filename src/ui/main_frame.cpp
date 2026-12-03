@@ -92,7 +92,9 @@ MainFrame::MainFrame()
     GetStatusBar()->SetStatusWidths(SB_PART_COUNT, widths);
 
 #ifdef __WXOSX__
-    (new KeyTarget(this))->SetFocus();
+    m_keyTarget = new KeyTarget(this);
+    SetAccessibleText(m_keyTarget, L"Nothing playing");
+    m_keyTarget->SetFocus();
     StartShortcutMonitor(
         this,
         [](unsigned modifiers, unsigned vk) { return g_mainFrame != nullptr && g_mainFrame->RunShortcut(modifiers, vk); },
@@ -973,6 +975,10 @@ void MainFrame::UpdateTitle() {
 #if defined(__WXOSX__) || defined(__WXGTK__)
     m_nowPlayingTitle = trackTitle;
 #endif
+#ifdef __WXOSX__
+    // Where VoiceOver starts in the window: the track, as Control Center shows it
+    if (m_keyTarget) SetAccessibleText(m_keyTarget, haveTrack ? trackTitle : L"Nothing playing");
+#endif
 
     SetTitle(WX(title));
 }
@@ -1029,6 +1035,17 @@ void MainFrame::UpdateStatus() {
     set(SB_PART_POSITION, WX(posText));
     set(SB_PART_VOLUME, wxString::Format("Vol: %d%%", static_cast<int>(g_volume * 100 + 0.5f)));
     set(SB_PART_STATE, WX(stateText));
+#ifdef __WXOSX__
+    // The bar is drawn, so VoiceOver reads its parts from here, after the track
+    std::wstring spoken;
+    for (int part = 0; part < SB_PART_COUNT; part++) {
+        std::wstring text = WS(bar->GetStatusText(part));
+        if (text.empty() || text.rfind(L"--", 0) == 0) continue;  // no position yet
+        if (!spoken.empty()) spoken += L", ";
+        spoken += text;
+    }
+    SetAccessibleText(bar, spoken);
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -1206,6 +1223,14 @@ void MainFrame::ReceiveFile(const std::wstring& path) {
         AddPathTo(g_playlist, path);
     } else {
         AddPathTo(g_pendingFiles, path);
+#ifdef __WXOSX__
+        // The file that will play, by name until it does (and its title replaces it).
+        // A file FastPlay was opened with arrives just after startup and plays a
+        // moment later, but VoiceOver reads the window in between: it would read
+        // "Nothing playing" as the file starts. Set now, before macOS answers
+        // VoiceOver again, the name is what it reads.
+        if (m_keyTarget && g_pendingFiles.size() == 1) SetAccessibleText(m_keyTarget, GetTrackName(path));
+#endif
         // Wait for the rest of the batch; each new file restarts the wait.
         m_batchTimer.StartOnce(g_disableBatchDelay ? 1 : BATCH_DELAY);
     }
