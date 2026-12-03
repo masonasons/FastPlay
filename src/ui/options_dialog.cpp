@@ -399,7 +399,10 @@ void OptionsDialog::BuildPlaybackPage(wxNotebook* book) {
 
     m_bringToFront = AddCheck(page, sizer, "&Bring window to front when opening files", g_bringToFront);
     m_loadFolder = AddCheck(page, sizer, "&Load all files in folder when opening single file", g_loadFolder);
+#ifndef __WXOSX__
+    // On the Mac, minimizing always goes to the Dock; Hide to Menu Bar is in the File menu.
     m_minimizeToTray = AddCheck(page, sizer, "&Minimize to system tray", g_minimizeToTray);
+#endif
     m_showTitle = AddCheck(page, sizer, "Show &track name in window title", g_showTitleInWindow);
     m_showChapter = AddCheck(page, sizer, "Show c&hapter title in window title (if the file has chapters)",
                              g_showChapterInTitle);
@@ -1124,7 +1127,7 @@ void OptionsDialog::OnOK(wxCommandEvent&) {
     // Get bring to front setting
     g_bringToFront = m_bringToFront->GetValue();
     g_loadFolder = m_loadFolder->GetValue();
-    g_minimizeToTray = m_minimizeToTray->GetValue();
+    if (m_minimizeToTray) g_minimizeToTray = m_minimizeToTray->GetValue();
     g_showTitleInWindow = m_showTitle->GetValue();
     g_showChapterInTitle = m_showChapter->GetValue();
     g_autoAdvance = m_autoAdvance->GetValue();
