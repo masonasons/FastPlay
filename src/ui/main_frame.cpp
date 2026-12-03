@@ -365,7 +365,12 @@ void MainFrame::BuildAccelerators() {
         {N, 'L', IDM_PLAY_GOLIVE},
         // Bookmarks
         {N, 'M', IDM_BOOKMARK_ADD},
+#ifdef __WXOSX__
+        // Cmd+M is Minimize on the Mac (the Window menu's).
+        {C, 'B', IDM_BOOKMARK_LIST},
+#else
         {C, 'M', IDM_BOOKMARK_LIST},
+#endif
         // Recording
         {N, 'R', IDM_RECORD_TOGGLE},
         // Mute (recording still works)
@@ -1026,10 +1031,14 @@ void MainFrame::ToggleWindow() {
 }
 
 void MainFrame::OnIconize(wxIconizeEvent& event) {
+#ifndef __WXOSX__
+    // On the Mac, minimizing goes to the Dock as with any app; File > Hide to Menu Bar
+    // is there for hiding to the menu bar icon.
     if (event.IsIconized() && g_minimizeToTray) {
         HideToTray();
         return;
     }
+#endif
     event.Skip();
 }
 
