@@ -17,10 +17,26 @@
 
 #import <AppKit/AppKit.h>
 #include <wx/frame.h>
+#include <wx/menu.h>
+
+#include "utils.h"
+
+// Window > FastPlay's target: calls the function given to SetUpWindowMenu.
+@interface FPShowMainWindow : NSObject
+@property(nonatomic, assign) void (*show)(void);
+- (void)showMainWindow:(id)sender;
+@end
+
+@implementation FPShowMainWindow
+- (void)showMainWindow:(id)sender {
+	if (self.show) self.show();
+}
+@end
 
 namespace {
 
 id g_shortcutMonitor = nil;
+FPShowMainWindow* g_showMainWindow = nil;
 id g_keyWindowObserver = nil;
 NSMapTable<NSMenuItem*, NSString*>* g_menuShortcuts = nil;
 
@@ -56,12 +72,14 @@ void StartShortcutMonitor(wxFrame* frame, bool (*handler)(unsigned modifiers, un
 		usingBlock:^(NSNotification* notification) {
 			UpdateMenuShortcuts(notification.object == window);
 		}];
-	UpdateMenuShortcuts(NSApp.keyWindow == window);
+	// With no window key (the main window closed, FastPlay still running), the
+	// menus keep their keys too: Window > FastPlay (Cmd+0) and Quit among them.
+	UpdateMenuShortcuts(NSApp.keyWindow == window || NSApp.keyWindow == nil);
     g_shortcutMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp
                                                               handler:^NSEvent*(NSEvent* event) {
 		// Menus can be rebuilt while a dialog is active; remove new equivalents
 		// before Cocoa or wxWidgets can offer this key to the menu bar.
-		UpdateMenuShortcuts(event.window == window);
+		UpdateMenuShortcuts(event.window == window || event.window == nil);
         // Only keys typed into this window; a dialog's keys are its own.
         if (event.window != window) return event;
         NSEventModifierFlags flags = event.modifierFlags;
@@ -90,4 +108,29 @@ void StopShortcutMonitor() {
     }
 	UpdateMenuShortcuts(true);
 	g_menuShortcuts = nil;
+}
+
+void SetUpWindowMenu(wxMenu* menu, const std::wstring& title, void (*show)()) {
+	NSMenu* windowMenu = menu->GetHMenu();
+	g_showMainWindow = [FPShowMainWindow new];
+	g_showMainWindow.show = show;
+
+	// What wxWidgets' own Window menu has, which it rebuilds whenever the window is
+	// activated (so nothing could be added to it), with the main window added as in
+	// Music: Window > Music, Cmd+0.
+	[windowMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Minimize" action:@selector(performMiniaturize:)
+	                                        keyEquivalent:@"m"]];
+	[windowMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""]];
+	[windowMenu addItem:[NSMenuItem separatorItem]];
+	NSMenuItem* showItem =
+		[[NSMenuItem alloc] initWithTitle:[NSString stringWithUTF8String:WideToUtf8(title).c_str()]
+		                           action:@selector(showMainWindow:)
+		                    keyEquivalent:@"0"];
+	showItem.target = g_showMainWindow;
+	[windowMenu addItem:showItem];
+	[windowMenu addItem:[NSMenuItem separatorItem]];
+	[windowMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Bring All to Front" action:@selector(arrangeInFront:)
+	                                        keyEquivalent:@""]];
+	// macOS adds the open windows and its own window commands below
+	NSApp.windowsMenu = windowMenu;
 }

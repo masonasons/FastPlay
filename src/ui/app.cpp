@@ -16,6 +16,7 @@
 #include <wx/ipc.h>
 #include <wx/snglinst.h>
 #include <wx/filename.h>
+#include <wx/dialog.h>
 #ifdef __WXGTK__
 #include <unistd.h>
 #endif
@@ -181,6 +182,27 @@ bool FastPlayApp::OnInit() {
         }
     }
 
+#ifdef __WXOSX__
+    // macOS asks before it ends FastPlay (Quit in the Dock, logging out, shutting
+    // down), and wxWidgets asks the window to close. Closing the window only hides it
+    // on the Mac (MainFrame::OnClose), which would refuse: this closes it for good.
+    Bind(wxEVT_QUERY_END_SESSION, [](wxCloseEvent& event) {
+        MainFrame* frame = GetMainFrame();
+        if (!frame || wxDialog::OSXHasModalDialogsOpen()) {
+            event.Skip();  // wxWidgets' own answer: no, while a dialog is open
+            return;
+        }
+        frame->PrepareToQuit();
+        if (!frame->Close(!event.CanVeto())) event.Veto();
+    });
+    // macOS ends FastPlay (exit) right after this, without returning from the event
+    // loop: shut down here if closing the window has not already.
+    Bind(wxEVT_END_SESSION, [](wxCloseEvent& event) {
+        if (MainFrame* frame = GetMainFrame()) frame->Shutdown();
+        event.Skip();
+    });
+#endif
+
     auto* frame = new MainFrame();
     if (!frame->Initialize()) {
         frame->Destroy();
@@ -211,6 +233,10 @@ void FastPlayApp::MacReopenApp() {
 #endif
 
 int FastPlayApp::OnExit() {
+    // wxWidgets can end the event loop without closing the window (the Mac's Quit
+    // when no window handles it): shut down here then, or the library's thread is
+    // still running as FastPlay exits, and it crashes.
+    if (MainFrame* frame = GetMainFrame()) frame->Shutdown();
     m_server.reset();
     m_instance.reset();
     return wxApp::OnExit();

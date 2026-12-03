@@ -27,6 +27,13 @@ class wxFrame;
 void StartShortcutMonitor(wxFrame* frame, bool (*handler)(unsigned modifiers, unsigned vk),
                           bool (*holdHandler)(unsigned modifiers, unsigned vk, bool down, bool repeat));
 void StopShortcutMonitor();
+
+class wxMenu;
+// Make `menu` (an empty menu in the menu bar, with wxWidgets' automatic Window menu
+// turned off) the Window menu: Minimize, Zoom, `title` with Cmd+0, which calls `show`
+// (to bring the main window back after it was closed), Bring All to Front, and the
+// windows and commands macOS adds.
+void SetUpWindowMenu(wxMenu* menu, const std::wstring& title, void (*show)());
 #endif
 
 #endif // FASTPLAY_PLATFORM_H

@@ -212,6 +212,8 @@ void MainFrame::BuildMenuBar() {
     RebuildRecentFilesMenu();
     file->AppendSeparator();
 #ifdef __WXOSX__
+    // Closing the window leaves FastPlay playing (OnClose); Window > FastPlay brings it back.
+    file->Append(wxID_CLOSE, "&Close Window\tCtrl+W");
     // Cmd+H is the system's Hide; the menu bar icon stands in for the tray.
     file->Append(IDM_FILE_HIDE_TRAY, "&Hide to Menu Bar");
     // wxWidgets moves these two into the application menu, where macOS keeps them.
@@ -272,9 +274,17 @@ void MainFrame::BuildMenuBar() {
     help->AppendSeparator();
     help->Append(IDM_HELP_PLUGINS, "&Audio Engine...");
 
+#ifdef __WXOSX__
+    // FastPlay's own Window menu (SetUpWindowMenu, below), as wxWidgets' rebuilds itself
+    wxMenuBar::SetAutoWindowMenu(false);
+    auto* window = new wxMenu();
+#endif
     auto* bar = new wxMenuBar();
     bar->Append(file, "&File");
     bar->Append(play, "&Playback");
+#ifdef __WXOSX__
+    bar->Append(window, "&Window");
+#endif
     bar->Append(help, "&Help");
 #ifdef __WXOSX__
     // Under About FastPlay, which is the application menu's first item.
@@ -283,6 +293,14 @@ void MainFrame::BuildMenuBar() {
     }
 #endif
     SetMenuBar(bar);
+#ifdef __WXOSX__
+    // Also the menu bar while the window is closed: without one, macOS showed only
+    // an empty FastPlay menu, and Window > FastPlay could not bring the window back.
+    wxMenuBar::MacSetCommonMenuBar(bar);
+    SetUpWindowMenu(window, L"FastPlay", []() {
+        if (MainFrame* frame = GetMainFrame()) frame->RestoreFromTray();
+    });
+#endif
 }
 
 #ifndef __WXMSW__
@@ -652,6 +670,10 @@ void MainFrame::OnMenu(wxCommandEvent& event) {
     // The application menu's Settings and Quit (see BuildMenuBar)
     if (id == wxID_PREFERENCES) id = IDM_TOOLS_OPTIONS;
     else if (id == wxID_EXIT) id = IDM_FILE_EXIT;
+    else if (id == wxID_CLOSE) {
+        Close();  // hides it: see OnClose
+        return;
+    }
 #endif
     RunCommand(id, 0);
 }
@@ -714,7 +736,7 @@ void MainFrame::RunCommand(int id, int param) {
         case IDM_FILE_ADD_TO_FAVORITES: AddCurrentStreamToFavorites(); break;
         case IDM_FILE_SCHEDULE: ShowSchedulerDialog(); break;
         case IDM_FILE_PODCAST: ShowPodcastDialog(); break;
-        case IDM_FILE_EXIT: Close(); break;
+        case IDM_FILE_EXIT: Quit(); break;
         case IDM_FILE_HIDE_TRAY: HideToTray(); break;
         case IDM_TOOLS_OPTIONS: ShowOptionsDialog(); break;
         case IDM_HELP_PLUGINS:
@@ -800,7 +822,7 @@ void MainFrame::RunCommand(int id, int param) {
         case IDM_PLAY_NOWPLAYING: SpeakTagTitle(); break;
         case IDM_TOGGLE_WINDOW: ToggleWindow(); break;
         case IDM_TRAY_RESTORE: RestoreFromTray(); break;
-        case IDM_TRAY_EXIT: Close(); break;
+        case IDM_TRAY_EXIT: Quit(); break;
         // Effect controls
         case IDM_EFFECT_PREV: CycleEffect(-1); break;
         case IDM_EFFECT_NEXT: CycleEffect(1); break;
@@ -1255,7 +1277,31 @@ void MainFrame::StopScheduleDurationTimer() {
 // Shutdown
 // ---------------------------------------------------------------------------
 
-void MainFrame::OnClose(wxCloseEvent&) {
+void MainFrame::Quit() {
+    m_quitting = true;
+    Close();
+}
+
+void MainFrame::OnClose(wxCloseEvent& event) {
+#ifdef __WXOSX__
+    // As in any Mac player, closing the window leaves FastPlay running and playing;
+    // the Dock icon and Window > FastPlay (Cmd+0) bring it back. Quitting (Quit, or
+    // macOS ending FastPlay: see FastPlayApp) closes it for good.
+    if (event.CanVeto() && !m_quitting) {
+        Hide();
+        event.Veto();
+        return;
+    }
+#else
+    wxUnusedVar(event);
+#endif
+    Shutdown();
+    Destroy();
+}
+
+void MainFrame::Shutdown() {
+    if (m_shutDown) return;
+    m_shutDown = true;
     m_titleTimer.Stop();
     m_schedulerTimer.Stop();
     m_durationTimer.Stop();
@@ -1280,7 +1326,6 @@ void MainFrame::OnClose(wxCloseEvent&) {
     CloseDatabase();
     FreeAudio();
     FreeSpeech();
-    Destroy();
 }
 
 // ---------------------------------------------------------------------------
@@ -1327,7 +1372,7 @@ void* GetMainWindowHandle() {
 
 void CloseMainWindow() {
     RunOnUiThread([]() {
-        if (MainFrame* frame = GetMainFrame()) frame->Close();
+        if (MainFrame* frame = GetMainFrame()) frame->Quit();
     });
 }
 
