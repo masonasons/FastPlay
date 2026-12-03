@@ -29,6 +29,14 @@ public:
     // Tray
     void HideToTray();
     void RestoreFromTray();
+    // Quit FastPlay. On the Mac, closing the window only hides it (OnClose); this
+    // closes it for good. PrepareToQuit makes the next Close() do the same.
+    void Quit();
+    void PrepareToQuit() { m_quitting = true; }
+    // Stop playback and everything running and save the settings, once, however
+    // FastPlay ends: closing for good (OnClose), or the app ending without closing
+    // the window (FastPlayApp: on the Mac, macOS and wxWidgets can end it so).
+    void Shutdown();
     void ToggleWindow();
 
     // Global hotkeys (media keys and the user's own).
@@ -113,6 +121,8 @@ private:
     wxTimer m_durationTimer;
     std::unique_ptr<TrayIcon> m_tray;
     bool m_hotkeysRegistered = false;
+    bool m_quitting = false;
+    bool m_shutDown = false;
     std::wstring m_titleChapter;  // the chapter the window title names, to see it change
 #if defined(__WXOSX__) || defined(__WXGTK__)
     std::wstring m_nowPlayingTitle;  // for Control Center's Now Playing
