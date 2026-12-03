@@ -23,6 +23,7 @@
 #include "keycodes.h"
 #if defined(__WXOSX__) || defined(__WXGTK__)
 #include "system_keys.h"
+#include "version.h"
 #endif
 #ifdef __WXGTK__
 #include <gtk/gtk.h>
@@ -31,6 +32,7 @@
 #include "platform.h"
 #endif
 
+#include <wx/aboutdlg.h>
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
 #include <chrono>
@@ -260,7 +262,13 @@ void MainFrame::BuildMenuBar() {
 
     auto* help = new wxMenu();
     help->Append(IDM_HELP_README, "&Readme");
+#ifdef __WXOSX__
+    // wxWidgets moves About into the application menu; Check for Updates joins it there
+    // (below), as on any Mac app.
+    help->Append(wxID_ABOUT, "&About FastPlay");
+#else
     help->Append(IDM_HELP_UPDATES, "Check for &Updates...");
+#endif
     help->AppendSeparator();
     help->Append(IDM_HELP_PLUGINS, "&Audio Engine...");
 
@@ -268,6 +276,12 @@ void MainFrame::BuildMenuBar() {
     bar->Append(file, "&File");
     bar->Append(play, "&Playback");
     bar->Append(help, "&Help");
+#ifdef __WXOSX__
+    // Under About FastPlay, which is the application menu's first item.
+    if (wxMenu* appMenu = bar->OSXGetAppleMenu()) {
+        appMenu->Insert(1, IDM_HELP_UPDATES, "Check for Updates...");
+    }
+#endif
     SetMenuBar(bar);
 }
 
@@ -702,6 +716,20 @@ void MainFrame::RunCommand(int id, int param) {
             wxMessageBox(WX(GetAudioEngineInfo()), "Audio Engine", wxOK | wxICON_INFORMATION, this);
             break;
         case IDM_HELP_UPDATES: ShowCheckForUpdatesDialog(false); break;
+#ifdef __WXOSX__
+        case wxID_ABOUT: {
+            // The standard Mac About panel, with the app's icon from its bundle.
+            wxAboutDialogInfo info;
+            info.SetName("FastPlay");
+            // "Version 0.7.0 (commit)": macOS puts the build in parentheses, and
+            // FastPlay's builds are told apart by the commit they were made from.
+            const char* commit = BUILD_COMMIT;
+            info.SetVersion(commit[0] ? commit : APP_VERSION, APP_VERSION);
+            info.SetDescription("A fast, accessible audio player.");
+            wxAboutBox(info, this);
+            break;
+        }
+#endif
         case IDM_HELP_README: {
 #ifdef __WXOSX__
             // Inside the app bundle, in Contents/Resources/docs.

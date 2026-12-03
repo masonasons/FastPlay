@@ -279,8 +279,15 @@ private:
     wxCheckBox* m_libraryTagged = nullptr;
 };
 
+// Settings on the Mac, as its menu item and macOS name it.
+#ifdef __WXOSX__
+static const char* const kDialogTitle = "Settings";
+#else
+static const char* const kDialogTitle = "Options";
+#endif
+
 OptionsDialog::OptionsDialog(wxWindow* parent)
-    : wxDialog(parent, wxID_ANY, "Options") {
+    : wxDialog(parent, wxID_ANY, kDialogTitle) {
     auto* sizer = new wxBoxSizer(wxVERTICAL);
 
     // Tab order: the tabs, then the selected page's controls, then OK / Cancel.
