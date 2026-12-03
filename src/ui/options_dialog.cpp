@@ -279,8 +279,15 @@ private:
     wxCheckBox* m_libraryTagged = nullptr;
 };
 
+// Settings on the Mac, as its menu item and macOS name it.
+#ifdef __WXOSX__
+static const char* const kDialogTitle = "Settings";
+#else
+static const char* const kDialogTitle = "Options";
+#endif
+
 OptionsDialog::OptionsDialog(wxWindow* parent)
-    : wxDialog(parent, wxID_ANY, "Options") {
+    : wxDialog(parent, wxID_ANY, kDialogTitle) {
     auto* sizer = new wxBoxSizer(wxVERTICAL);
 
     // Tab order: the tabs, then the selected page's controls, then OK / Cancel.
@@ -302,12 +309,9 @@ OptionsDialog::OptionsDialog(wxWindow* parent)
     BuildMidiPage(m_book);
     sizer->Add(m_book, 1, wxEXPAND | wxALL, 10);
 
-    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-    auto* ok = new wxButton(this, wxID_OK, "OK");
-    ok->SetDefault();
-    buttons->Add(ok, 0, wxRIGHT, 6);
-    buttons->Add(new wxButton(this, wxID_CANCEL, "Cancel"));
-    sizer->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 10);
+    // OK and Cancel in the order each system puts them (Cancel first on the Mac)
+    auto* buttons = CreateStdDialogButtonSizer(wxOK | wxCANCEL);
+    sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 10);
 
     Bind(wxEVT_BUTTON, &OptionsDialog::OnOK, this, wxID_OK);
 
@@ -397,16 +401,25 @@ void OptionsDialog::BuildPlaybackPage(wxNotebook* book) {
         m_rememberPos->SetSelection(posIndex);
     }
 
+#ifndef __WXOSX__
+    // On the Mac, macOS brings FastPlay forward when it opens a file, and its window always comes back.
     m_bringToFront = AddCheck(page, sizer, "&Bring window to front when opening files", g_bringToFront);
+#endif
     m_loadFolder = AddCheck(page, sizer, "&Load all files in folder when opening single file", g_loadFolder);
+#ifndef __WXOSX__
+    // On the Mac, minimizing always goes to the Dock; Hide to Menu Bar is in the File menu.
     m_minimizeToTray = AddCheck(page, sizer, "&Minimize to system tray", g_minimizeToTray);
+#endif
     m_showTitle = AddCheck(page, sizer, "Show &track name in window title", g_showTitleInWindow);
     m_showChapter = AddCheck(page, sizer, "Show c&hapter title in window title (if the file has chapters)",
                              g_showChapterInTitle);
     m_autoAdvance = AddCheck(page, sizer, "Auto-ad&vance to next playlist item", g_autoAdvance);
     m_playlistFollow = AddCheck(page, sizer, "&Follow playback in playlist dialog", g_playlistFollowPlayback);
     m_checkUpdates = AddCheck(page, sizer, "Check for &updates on startup", g_checkForUpdates);
+#ifndef __WXOSX__
+    // macOS runs one FastPlay only.
     m_multiInstance = AddCheck(page, sizer, "Allow &multiple instances", g_allowMultipleInstances);
+#endif
     m_registerFileTypes = AddCheck(page, sizer, "Register all supported &file types", g_registerFileTypes);
 
     m_rewindOnPause = AddEdit(page, AddRow(sizer), "Re&wind on pause (ms):",
@@ -1122,15 +1135,15 @@ void OptionsDialog::OnOK(wxCommandEvent&) {
     g_rememberState = m_rememberState->GetValue();
 
     // Get bring to front setting
-    g_bringToFront = m_bringToFront->GetValue();
+    if (m_bringToFront) g_bringToFront = m_bringToFront->GetValue();
     g_loadFolder = m_loadFolder->GetValue();
-    g_minimizeToTray = m_minimizeToTray->GetValue();
+    if (m_minimizeToTray) g_minimizeToTray = m_minimizeToTray->GetValue();
     g_showTitleInWindow = m_showTitle->GetValue();
     g_showChapterInTitle = m_showChapter->GetValue();
     g_autoAdvance = m_autoAdvance->GetValue();
     g_playlistFollowPlayback = m_playlistFollow->GetValue();
     g_checkForUpdates = m_checkUpdates->GetValue();
-    g_allowMultipleInstances = m_multiInstance->GetValue();
+    if (m_multiInstance) g_allowMultipleInstances = m_multiInstance->GetValue();
     UpdateWindowTitle();  // Apply immediately
 
     {

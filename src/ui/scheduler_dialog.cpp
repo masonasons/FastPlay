@@ -99,12 +99,10 @@ public:
         m_enabled = new wxCheckBox(this, wxID_ANY, "&Enabled");
         sizer->Add(m_enabled, 0, wxLEFT | wxRIGHT | wxTOP, 10);
 
-        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-        auto* ok = new wxButton(this, wxID_OK, "OK");
-        ok->SetDefault();
-        buttons->Add(ok, 0, wxRIGHT, 6);
-        buttons->Add(new wxButton(this, wxID_CANCEL, "Cancel"));
-        sizer->Add(buttons, 0, wxALIGN_RIGHT | wxALL, 10);
+        // OK and Cancel in the order each system puts them (Cancel first on the Mac)
+        auto* buttons = CreateStdDialogButtonSizer(wxOK | wxCANCEL);
+        auto* ok = buttons->GetAffirmativeButton();
+        sizer->Add(buttons, 0, wxEXPAND | wxALL, 10);
 
         // Action combo
         m_action->Append("Playback");

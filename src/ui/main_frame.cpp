@@ -22,10 +22,17 @@
 #include "utils.h"
 #include "keycodes.h"
 #include "system_keys.h"
+#if defined(__WXOSX__) || defined(__WXGTK__)
+#include "version.h"
+#endif
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
+#endif
 #ifdef __WXOSX__
 #include "platform.h"
 #endif
 
+#include <wx/aboutdlg.h>
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
 #include <chrono>
@@ -52,13 +59,13 @@ static const int kHotkeyMediaStop = 0x7F01;
 static const int kHotkeyMediaPrev = 0x7F02;
 static const int kHotkeyMediaNext = 0x7F03;
 
-#ifdef __WXOSX__
+#if defined(__WXOSX__) || defined(__WXGTK__)
 namespace {
 
-// macOS delivers key presses to the focused view, and a frame with only a menu bar
-// and status bar has none: only keys that are also menu shortcuts would work. This
-// empty window fills the frame and holds the focus, so every key reaches the
-// frame's accelerator table (wxWidgets looks it up from the focused window).
+// macOS and GTK deliver key presses to the focused view, and a frame with only a
+// menu bar and status bar has none: only keys that are also menu shortcuts would
+// work. This empty window fills the frame and holds the focus, so every key reaches
+// the frame (wxWidgets looks up the accelerator table from the focused window).
 class KeyTarget : public wxWindow {
 public:
     explicit KeyTarget(wxWindow* parent)
@@ -92,6 +99,18 @@ MainFrame::MainFrame()
         [](unsigned modifiers, unsigned vk, bool down, bool repeat) {
             return g_mainFrame != nullptr && g_mainFrame->HandleScrubKey(modifiers, vk, down, repeat);
         });
+#elif defined(__WXGTK__)
+    // GTK takes no plain arrow keys as menu shortcuts, and the frame's accelerator
+    // table sees only what the focused window passes up: every key is looked up
+    // here first instead, as on macOS, by the key's place (as hotkeys are stored)
+    auto* keyTarget = new KeyTarget(this);
+    keyTarget->SetFocus();
+    Bind(wxEVT_CHAR_HOOK, &MainFrame::OnCharHook, this);
+    keyTarget->Bind(wxEVT_KEY_UP, [this](wxKeyEvent& event) {
+        const unsigned vk = LinuxKeyCodeToVirtualKey(static_cast<unsigned>(event.GetRawKeyFlags()));
+        if (vk == m_heldKey) m_heldKey = 0;
+        if (!HandleScrubKey(KeyModifiers(event), vk, false, false)) event.Skip();
+    });
 #endif
 
     Bind(wxEVT_MENU, &MainFrame::OnMenu, this);
@@ -260,7 +279,13 @@ void MainFrame::BuildMenuBar() {
 
     auto* help = new wxMenu();
     help->Append(IDM_HELP_README, "&Readme");
+#ifdef __WXOSX__
+    // wxWidgets moves About into the application menu; Check for Updates joins it there
+    // (below), as on any Mac app.
+    help->Append(wxID_ABOUT, "&About FastPlay");
+#else
     help->Append(IDM_HELP_UPDATES, "Check for &Updates...");
+#endif
     help->AppendSeparator();
     help->Append(IDM_HELP_PLUGINS, "&Audio Engine...");
 
@@ -268,6 +293,12 @@ void MainFrame::BuildMenuBar() {
     bar->Append(file, "&File");
     bar->Append(play, "&Playback");
     bar->Append(help, "&Help");
+#ifdef __WXOSX__
+    // Under About FastPlay, which is the application menu's first item.
+    if (wxMenu* appMenu = bar->OSXGetAppleMenu()) {
+        appMenu->Insert(1, IDM_HELP_UPDATES, "Check for Updates...");
+    }
+#endif
     SetMenuBar(bar);
 }
 
@@ -365,7 +396,12 @@ void MainFrame::BuildAccelerators() {
         {N, 'L', IDM_PLAY_GOLIVE},
         // Bookmarks
         {N, 'M', IDM_BOOKMARK_ADD},
+#ifdef __WXOSX__
+        // Cmd+M is Minimize on the Mac (the Window menu's).
+        {C, 'B', IDM_BOOKMARK_LIST},
+#else
         {C, 'M', IDM_BOOKMARK_LIST},
+#endif
         // Recording
         {N, 'R', IDM_RECORD_TOGGLE},
         // Mute (recording still works)
@@ -475,12 +511,53 @@ void MainFrame::BuildAccelerators() {
         all.emplace_back(flags, key, g_hotkeyActions[hk.actionIdx].commandId);
     }
     all.insert(all.end(), e.begin(), e.end());
+#ifndef __WXGTK__
+    // (Not on GTK: OnCharHook looks every key up in m_shortcuts first, and the
+    // table would also take keys meant for the menu bar while it is in use)
     SetAcceleratorTable(wxAcceleratorTable(static_cast<int>(all.size()), all.data()));
+#endif
     m_shortcuts = all;
 #endif
 }
 
-#ifdef __WXOSX__
+#ifdef __WXGTK__
+unsigned MainFrame::KeyModifiers(const wxKeyEvent& event) {
+    unsigned modifiers = 0;
+    if (event.ControlDown()) modifiers |= MOD_CONTROL;
+    if (event.ShiftDown()) modifiers |= MOD_SHIFT;
+    if (event.AltDown()) modifiers |= MOD_ALT;
+    if (event.MetaDown()) modifiers |= MOD_WIN;  // Super
+    return modifiers;
+}
+
+void MainFrame::OnCharHook(wxKeyEvent& event) {
+    // While the menu bar is being used (F10, Alt and a letter, a click), it has the
+    // keys: the arrows move through it, Return chooses. Its menus come and go as
+    // they are moved through, but it has one of its own selected the whole time.
+    // (A popup menu holds GTK's grab instead.)
+    GtkWidget* bar = GetMenuBar() ? static_cast<GtkWidget*>(GetMenuBar()->GetHandle()) : nullptr;
+    if ((bar && GTK_IS_MENU_SHELL(bar) && gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(bar))) ||
+        gtk_grab_get_current()) {
+        event.Skip();
+        return;
+    }
+    const unsigned vk = LinuxKeyCodeToVirtualKey(static_cast<unsigned>(event.GetRawKeyFlags()));
+    if (vk == 0) {
+        event.Skip();
+        return;
+    }
+    // GTK does not mark a key held down repeating: the same key again, with no
+    // key up between, is a repeat
+    const bool repeat = vk == m_heldKey;
+    m_heldKey = vk;
+    const unsigned modifiers = KeyModifiers(event);
+    if (HandleScrubKey(modifiers, vk, true, repeat)) return;
+    if (RunShortcut(modifiers, vk)) return;
+    event.Skip();  // Alt and a menu's letter, and keys FastPlay has no use for
+}
+#endif
+
+#if defined(__WXOSX__) || defined(__WXGTK__)
 bool MainFrame::RunShortcut(unsigned modifiers, unsigned vk) {
     int key = WxKeyFromVirtualKey(vk);
     if (key == 0) return false;
@@ -675,6 +752,20 @@ void MainFrame::RunCommand(int id, int param) {
             wxMessageBox(WX(GetAudioEngineInfo()), "Audio Engine", wxOK | wxICON_INFORMATION, this);
             break;
         case IDM_HELP_UPDATES: ShowCheckForUpdatesDialog(false); break;
+#ifdef __WXOSX__
+        case wxID_ABOUT: {
+            // The standard Mac About panel, with the app's icon from its bundle.
+            wxAboutDialogInfo info;
+            info.SetName("FastPlay");
+            // "Version 0.7.0 (commit)": macOS puts the build in parentheses, and
+            // FastPlay's builds are told apart by the commit they were made from.
+            const char* commit = BUILD_COMMIT;
+            info.SetVersion(commit[0] ? commit : APP_VERSION, APP_VERSION);
+            info.SetDescription("A fast, accessible audio player.");
+            wxAboutBox(info, this);
+            break;
+        }
+#endif
         case IDM_HELP_README: {
 #ifdef __WXOSX__
             // Inside the app bundle, in Contents/Resources/docs.
@@ -999,10 +1090,14 @@ void MainFrame::ToggleWindow() {
 }
 
 void MainFrame::OnIconize(wxIconizeEvent& event) {
+#ifndef __WXOSX__
+    // On the Mac, minimizing goes to the Dock as with any app; File > Hide to Menu Bar
+    // is there for hiding to the menu bar icon.
     if (event.IsIconized() && g_minimizeToTray) {
         HideToTray();
         return;
     }
+#endif
     event.Skip();
 }
 
@@ -1159,7 +1254,13 @@ void MainFrame::OnBatchTimer(wxTimerEvent&) {
         g_pendingFiles.clear();
     }
     PlayTrack(startIndex);
-    if (g_bringToFront) {
+#ifdef __WXOSX__
+    // As with any Mac app, a file opened in FastPlay shows its window.
+    const bool bringToFront = true;
+#else
+    const bool bringToFront = g_bringToFront;
+#endif
+    if (bringToFront) {
         if (!IsShown()) {
             RestoreFromTray();
         } else {
