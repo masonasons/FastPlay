@@ -419,6 +419,7 @@ else()
 endif()
 if(APPLE AND NOT FASTPLAY_IOS)
     list(APPEND FASTPLAY_SOURCES
+        src/platform/accessibility_mac.mm
         src/platform/file_assoc_mac.cpp
         src/platform/menu_keys_mac.mm
         src/platform/now_playing_apple.mm
@@ -627,7 +628,7 @@ if(APPLE AND NOT FASTPLAY_IOS)
         z "-framework Security" "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox"
         "-framework AppKit" "-framework AVFoundation" "-framework Carbon"
         "-framework CoreServices" "-framework MediaPlayer" "-framework CoreMIDI")
-    set_source_files_properties(src/platform/speech_mac.mm src/platform/system_keys_mac.mm
+    set_source_files_properties(src/platform/accessibility_mac.mm src/platform/speech_mac.mm src/platform/system_keys_mac.mm
         src/platform/menu_keys_mac.mm src/platform/now_playing_apple.mm src/platform/midi_out_apple.mm
         PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 

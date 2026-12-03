@@ -27,6 +27,12 @@ class wxFrame;
 void StartShortcutMonitor(wxFrame* frame, bool (*handler)(unsigned modifiers, unsigned vk),
                           bool (*holdHandler)(unsigned modifiers, unsigned vk, bool down, bool repeat));
 void StopShortcutMonitor();
+
+class wxWindow;
+// Show a view that wxWidgets draws itself (and VoiceOver cannot see) to VoiceOver as
+// static text reading `text`. Call again whenever the text changes; the change is
+// not announced, it is read when VoiceOver next comes to the view.
+void SetAccessibleText(wxWindow* window, const std::wstring& text);
 #endif
 
 #endif // FASTPLAY_PLATFORM_H
