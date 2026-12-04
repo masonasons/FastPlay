@@ -669,6 +669,13 @@ void MainFrame::OnMenuOpen(wxMenuEvent& event) {
 void MainFrame::OnMenu(wxCommandEvent& event) {
     int id = event.GetId();
 #ifdef __WXOSX__
+    // The application menu's Hide FastPlay (Cmd+H), Hide Others and Show All: wxWidgets
+    // does them only when no handler takes the event. Taking it here, as every menu
+    // command is, left them doing nothing (but VoiceOver still announcing the item).
+    if (id >= wxID_OSX_MENU_FIRST && id <= wxID_OSX_MENU_LAST) {
+        event.Skip();
+        return;
+    }
     // The application menu's Settings and Quit (see BuildMenuBar)
     if (id == wxID_PREFERENCES) id = IDM_TOOLS_OPTIONS;
     else if (id == wxID_EXIT) id = IDM_FILE_EXIT;
