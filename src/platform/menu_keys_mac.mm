@@ -9,7 +9,8 @@
 // local event monitor, and handed to the window's own shortcut table. The menus
 // keep showing and reading their shortcuts in the main window. In dialogs their
 // key equivalents are removed, so wxWidgets' menu-first dispatch lets the keys
-// reach the focused control instead.
+// reach the focused control instead: all but the system's Hide and Minimize
+// (IsSystemShortcut), which are no dialog's keys.
 
 #include "platform.h"
 #include "keycodes.h"
@@ -40,10 +41,21 @@ FPShowMainWindow* g_showMainWindow = nil;
 id g_keyWindowObserver = nil;
 NSMapTable<NSMenuItem*, NSString*>* g_menuShortcuts = nil;
 
+// The system's own shortcuts, which act on the whole app or the window in front, so
+// they keep working in dialogs: Hide FastPlay (Cmd+H), Hide Others (Option-Cmd-H)
+// and Minimize (Cmd+M). Not Close Window, Quit or Window > FastPlay: those act on the
+// main window, behind the dialog.
+bool IsSystemShortcut(NSMenuItem* item) {
+	if (item.action == @selector(performMiniaturize:)) return true;
+	const NSEventModifierFlags mods = item.keyEquivalentModifierMask & NSEventModifierFlagDeviceIndependentFlagsMask;
+	return [item.keyEquivalent isEqualToString:@"h"] &&
+	       (mods == NSEventModifierFlagCommand || mods == (NSEventModifierFlagCommand | NSEventModifierFlagOption));
+}
+
 void RemoveMenuShortcuts(NSMenu* menu) {
 	for (NSMenuItem* item in menu.itemArray) {
 		if (item.submenu) RemoveMenuShortcuts(item.submenu);
-		if (item.keyEquivalent.length == 0) continue;
+		if (item.keyEquivalent.length == 0 || IsSystemShortcut(item)) continue;
 		[g_menuShortcuts setObject:item.keyEquivalent forKey:item];
 		item.keyEquivalent = @"";
 	}
