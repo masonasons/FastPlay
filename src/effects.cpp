@@ -416,7 +416,7 @@ void AdjustCurrentParam(int direction) {
     }
 
     SetParamValue(id, newVal);
-    AnnounceCurrentParam();
+    AnnounceParamChange();
 }
 
 void ResetCurrentParam() {
@@ -447,7 +447,7 @@ void ResetCurrentParam() {
     }
 
     SetParamValue(id, def->defaultValue);
-    AnnounceCurrentParam();
+    AnnounceParamChange();
 }
 
 void SetCurrentParamToMin() {
@@ -478,7 +478,7 @@ void SetCurrentParamToMin() {
     }
 
     SetParamValue(id, def->minValue);
-    AnnounceCurrentParam();
+    AnnounceParamChange();
 }
 
 void SetCurrentParamToMax() {
@@ -515,13 +515,25 @@ void SetCurrentParamToMax() {
     }
 
     SetParamValue(id, maxVal);
-    AnnounceCurrentParam();
+    AnnounceParamChange();
 }
 
 void AnnounceCurrentParam() {
     if (!g_speechEffect) return;
     std::string text = DescribeParam((ParamId)g_currentParamIndex);
     if (!text.empty()) Speak(text);
+}
+
+void AnnounceParamChange() {
+    // Volume is said as the volume setting has it ("Speak volume when adjusted"),
+    // as it is when changed with Volume Up and Down, not the effects setting.
+    if ((ParamId)g_currentParamIndex == ParamId::Volume) {
+        if (!g_speechVolume) return;
+        std::string text = DescribeParam(ParamId::Volume);
+        if (!text.empty()) Speak(text);
+        return;
+    }
+    AnnounceCurrentParam();
 }
 
 std::string DescribeParam(ParamId id) {
