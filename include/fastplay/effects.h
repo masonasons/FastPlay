@@ -41,6 +41,9 @@ void ResetCurrentParam();
 void SetCurrentParamToMin();
 void SetCurrentParamToMax();
 void AnnounceCurrentParam();
+// After the current parameter's value changed: as AnnounceCurrentParam, but Volume
+// follows the "Speak volume when adjusted" setting, as Volume Up and Down do.
+void AnnounceParamChange();
 int GetAvailableParamCount();
 // The parameters the effect slider goes through now (those of the enabled
 // effects), in order, and the one it is on: for interfaces that show them.
