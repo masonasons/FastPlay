@@ -34,12 +34,8 @@ static std::string GetStreamTitle();
 // ---------------------------------------------------------------------------
 
 void UpdateOutputGain() {
-    // A perceptual volume curve (the fifth power, so the low volumes are quiet: 50% is
-    // -30 dB, 20% is -70 dB), then ReplayGain. Above 100% it amplifies, squared, so it
-    // doesn't jump too loud.
-    float squared = g_volume * g_volume;
-    float curve = g_volume <= 1.0f ? squared * squared * g_volume : squared;
-    float gain = g_muted ? 0.0f : curve * g_replayGainScale;
+    // The volume curve (audio::VolumeGain), then ReplayGain
+    float gain = g_muted ? 0.0f : audio::VolumeGain(g_volume) * g_replayGainScale;
     audio::SetGain(gain);
 }
 

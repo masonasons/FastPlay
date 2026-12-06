@@ -1,6 +1,7 @@
 0.7.0
 Speak Volume When Adjusted now covers changing the volume as an effect too (Up and Down with Volume chosen, and resetting it or taking it to its lowest or highest). With it off, those were still said, under Speak Effect Value When Adjusted. Choosing Volume with [ and ] still says it, as for any effect.
 Low volumes are quieter: the volume curve is steeper below 100%. 50% is now -30 dB (it was -24), 30% is -52 dB (was -42) and 20% is -70 dB (was -56). 100% and above are as they were.
+The FastPlay Engine library plays volume on FastPlay's curve too: fpe_set_volume() and the "volume" parameter take FastPlay's volume (1 is 100%) rather than a linear gain, so an app using the engine sounds as FastPlay does at the same volume.
 Mac: minimizing FastPlay (the yellow button or Cmd+M) puts it in the Dock, as with any Mac app. It used to hide the window behind a menu bar icon instead, and the Minimize to System Tray option that did this is gone from the Mac's Settings. File > Hide to Menu Bar still hides it there. The bookmark list, which had Cmd+M, is Cmd+B on the Mac.
 Mac: OK and Cancel are where macOS puts them, Cancel first and OK at the right, in Settings and the other dialogs that have them. Windows and Linux keep their own order.
 Mac: Settings no longer shows Allow Multiple Instances, which did nothing there (macOS runs one FastPlay), or Bring Window to Front When Opening Files. Opening a file in FastPlay always brings back its window, as in any Mac app; it used to stay in the Dock when that option was off.

@@ -231,6 +231,16 @@ void SetRate(float rate);
 // The output gain (volume, ReplayGain and mute together), applied last.
 void SetGain(float linear);
 
+// FastPlay's volume curve: the linear gain for a volume (1 is 100%). Up to 100%
+// the fifth power, so the low volumes are quiet (50% is -30 dB, 20% is -70 dB);
+// above it, amplifying, squared, so it doesn't jump too loud. The app and the
+// engine library both play volume by it.
+inline float VolumeGain(float volume) {
+    if (volume <= 0.0f) return 0.0f;
+    const float squared = volume * volume;
+    return volume <= 1.0f ? squared * squared * volume : squared;
+}
+
 // Smooth seeking: an 8 ms fade out before a seek, pause, stop or track change,
 // and in when sound starts again, so none of them click. Off: instant, as cut.
 void SetSmoothTransitions(bool smooth);

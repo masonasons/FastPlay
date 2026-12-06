@@ -151,9 +151,12 @@ FPE_API int fpe_is_live(fpe_player* player);
 FPE_API int fpe_seek(fpe_player* player, double seconds);
 FPE_API int fpe_seek_by(fpe_player* player, double delta_seconds);
 
-/* The output gain, linear: 1 is as it is, 0 silent. Applies to what plays now
-   and what plays next. */
-FPE_API void fpe_set_volume(fpe_player* player, float gain);
+/* The volume, as FastPlay's: 1 is 100% (as it is), 0 silent, above 1 amplifies
+   (up to 4). It is heard on FastPlay's volume curve, not linearly: up to 100% the
+   gain is the volume to the fifth power, so the low volumes are quiet (50% is
+   -30 dB, 20% is -70 dB); above, squared. Applies to what plays now and what
+   plays next. */
+FPE_API void fpe_set_volume(fpe_player* player, float volume);
 /* Tempo in percent (0 normal), pitch in semitones, rate as a multiplier of
    speed and pitch together (1 normal). Kept for what plays next. Not for a live
    stream. */
@@ -261,7 +264,7 @@ FPE_API int fpe_param_choice(const char* key, int value, char* buffer, int size)
 
 /* A parameter's value (clamped to its range), heard at once. "volume",
    "pitch", "tempo" and "rate" are the same as fpe_set_volume() and the rest
-   (volume is a linear gain here too). 0 for a key there is no such parameter. */
+   (volume is on its curve here too). 0 for a key there is no such parameter. */
 FPE_API int fpe_set_param(fpe_player* player, const char* key, float value);
 FPE_API float fpe_get_param(fpe_player* player, const char* key);
 

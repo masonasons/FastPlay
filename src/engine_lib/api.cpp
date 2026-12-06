@@ -56,7 +56,8 @@ struct PlayerState {
     int request = 0;  // the latest fpe_open()
     int state = FPE_STATE_EMPTY;
     std::string title;
-    float gain = 1.0f;
+    float volume = 1.0f;  // as fpe_set_volume() was given it
+    float gain = 1.0f;    // what that is on the volume curve
     float tempo = 0.0f, pitch = 0.0f, rate = 1.0f;
     TempoAlgorithm algorithm = TempoAlgorithm::Signalsmith;
     bool smooth = true;
@@ -564,10 +565,11 @@ FPE_API int fpe_seek_by(fpe_player* player, double delta_seconds) {
     return Seek(*p.p, p->engine.Position() + delta_seconds);
 }
 
-FPE_API void fpe_set_volume(fpe_player* player, float gain) {
+FPE_API void fpe_set_volume(fpe_player* player, float volume) {
     Locked p(player);
     if (!p) return;
-    p->gain = std::max(0.0f, gain);
+    p->volume = std::max(0.0f, volume);
+    p->gain = audio::VolumeGain(p->volume);  // FastPlay's curve
     if (p->engineReady) p->engine.SetGain(p->gain);
 }
 
@@ -790,7 +792,7 @@ FPE_API float fpe_get_param(fpe_player* player, const char* key) {
     Locked p(player);
     if (!p) return 0.0f;
     switch (id) {
-        case ParamId::Volume: return p->gain;
+        case ParamId::Volume: return p->volume;
         case ParamId::Tempo: return p->tempo;
         case ParamId::Pitch: return p->pitch;
         case ParamId::Rate: return p->rate;
