@@ -53,28 +53,28 @@ build_new.bat no-speech
 
 ## Building on Linux
 
-Install a compiler, CMake, Git and the development packages for GTK 3, libcurl,
-OpenSSL, zlib, Speech Dispatcher and ALSA. On Fedora:
+Install the build tools and development packages. On Fedora:
 
 ```sh
-sudo dnf install gcc-c++ cmake ninja-build git gtk3-devel libcurl-devel openssl-devel \
-    zlib-ng-compat-devel speech-dispatcher-devel alsa-lib-devel
+sudo dnf install gcc-c++ cmake ninja-build pkgconf-pkg-config git curl unzip \
+    gtk3-devel libX11-devel libcurl-devel openssl-devel zlib-ng-compat-devel \
+    speech-dispatcher-devel alsa-lib-devel
 ```
 
 On Debian and Ubuntu:
 
 ```sh
-sudo apt install g++ cmake ninja-build git libgtk-3-dev libcurl4-openssl-dev libssl-dev \
-    zlib1g-dev libspeechd-dev libasound2-dev
+sudo apt install build-essential cmake ninja-build pkg-config git curl unzip \
+    libgtk-3-dev libx11-dev libcurl4-openssl-dev libssl-dev zlib1g-dev \
+    libspeechd-dev libasound2-dev
 ```
 
-Then run `./download-deps.sh` once (on Linux it builds FastPlay's FFmpeg itself,
-which takes a few minutes), and build:
+Run the same build script as CI. On the first run it builds FastPlay's FFmpeg,
+which takes a few minutes.
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-build/FastPlay
+bash build-linux.sh
+build-linux/FastPlay
 ```
 
 On Linux FastPlay plays through PulseAudio, or PipeWire's PulseAudio service;

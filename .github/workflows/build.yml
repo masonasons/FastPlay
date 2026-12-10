@@ -175,6 +175,37 @@ jobs:
           name: macos-app
           path: FastPlay-macOS.zip
 
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config curl unzip \
+            libgtk-3-dev libcurl4-openssl-dev libssl-dev zlib1g-dev libspeechd-dev \
+            libasound2-dev libx11-dev
+
+      - name: Cache FFmpeg
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg
+          key: ffmpeg-linux-x64-ubuntu-22.04-${{ hashFiles('ci/ffmpeg/**') }}
+
+      - name: Build FastPlay
+        run: |
+          bash build-linux.sh
+          tar -czf FastPlay-linux-x64.tar.gz -C build-linux FastPlay
+
+      - name: Upload Linux executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          # Tar preserves the executable permission when downloaded.
+          path: FastPlay-linux-x64.tar.gz
+          if-no-files-found: error
+
   release:
     needs: [build-windows, build-macos]
     if: github.ref == 'refs/heads/master'

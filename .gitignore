@@ -60,6 +60,8 @@ Thumbs.db
 
 # CMake build tree (dependencies are fetched into it)
 build/
+/build-linux/
+/FastPlay-linux-x64.tar.gz
 build-engine*/
 ci/ffmpeg/work/
 /ffmpeg/
