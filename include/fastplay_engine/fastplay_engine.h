@@ -4,7 +4,7 @@
  * Plays files and internet streams (anything FFmpeg reads, plus MIDI and
  * tracker modules), and YouTube videos by their links: yt-dlp, and the deno it
  * needs, are downloaded into the data folder the first time and yt-dlp kept up
- * to date (Windows and macOS; not iOS, which cannot run other programs).
+ * to date on Windows, macOS and Linux.
  *
  * Any number of players, each playing one thing through its own output device,
  * all at once. Every function may be called from any thread. Strings are
@@ -49,7 +49,8 @@ enum fpe_ios_session {
 typedef struct fpe_config {
     int api_version;  /* FPE_API_VERSION */
     /* Where yt-dlp and deno are kept, and YouTube's cookies. Created if needed.
-       Required for YouTube. */
+       Required for YouTube. On Android, supply a writable app-private directory
+       for temporary audio files. */
     const char* data_dir;
     int ios_session;  /* enum fpe_ios_session (iOS only) */
 } fpe_config;
@@ -71,7 +72,7 @@ FPE_API int fpe_device_name(int index, char* buffer, int size);
 
 /* ---- YouTube ---- */
 
-/* Whether YouTube links can be played here (not on iOS). */
+/* Whether this build can play YouTube links. */
 FPE_API int fpe_youtube_supported(void);
 /* Whether `url` is a link to a YouTube video (youtube.com/watch, youtu.be,
    shorts, live...). */

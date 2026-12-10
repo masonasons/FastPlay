@@ -6,7 +6,7 @@
 #
 # Windows: fastplay_engine.dll (+ .lib to link against). macOS: a universal
 # libfastplay_engine.dylib, found through @rpath. iOS: FastPlayEngine.framework.
-# Linux: libfastplay_engine.so, exporting only the fpe_ functions.
+# Linux and Android: libfastplay_engine.so, exporting only the fpe_ functions.
 
 set(FPE_SOURCES
     src/engine_lib/api.cpp
@@ -25,13 +25,10 @@ set(FPE_SOURCES
     src/center_cancel.cpp
     src/convolution.cpp
     src/effect_chain.cpp
-    src/http_common.cpp
     src/mp4_index.cpp
     src/mp4_remux.cpp
     src/utils.cpp
     src/xheaac.cpp
-    src/youtube.cpp
-    src/youtube_tools.cpp
     src/reverb/reverb.cpp
     src/reverb/efx_reverb.cpp
     src/spatial_audio.cpp
@@ -53,6 +50,9 @@ set(FPE_SOURCES
     deps/sonic/sonic.c
     deps/kissfft/kiss_fft.c
 )
+if(NOT FASTPLAY_ANDROID)
+    list(APPEND FPE_SOURCES src/http_common.cpp src/youtube.cpp src/youtube_tools.cpp)
+endif()
 if(WIN32)
     list(APPEND FPE_SOURCES
         src/audio/decoder_cdda_windows.cpp
@@ -69,6 +69,8 @@ elseif(FASTPLAY_IOS)
         src/platform/subprocess_none.cpp
         src/platform/startup_ios.mm
     )
+elseif(FASTPLAY_ANDROID)
+    list(APPEND FPE_SOURCES src/platform/ini_portable.cpp)
 else()
     list(APPEND FPE_SOURCES
         src/platform/http_curl.cpp
@@ -131,6 +133,16 @@ if(APPLE)
     target_link_options(fastplay_engine PRIVATE "LINKER:-exported_symbol,_fpe_*")
 endif()
 
+# Keep the static decoders private when a host loads its own copies.
+if(UNIX AND NOT APPLE)
+    set(FPE_VERSION_SCRIPT ${CMAKE_CURRENT_BINARY_DIR}/fastplay_engine.map)
+    file(WRITE ${FPE_VERSION_SCRIPT} "{ global: fpe_*; local: *; };\n")
+    target_link_options(fastplay_engine PRIVATE
+        "LINKER:--version-script=${FPE_VERSION_SCRIPT}" "LINKER:--exclude-libs,ALL"
+        "LINKER:--no-undefined")
+    set_property(TARGET fastplay_engine APPEND PROPERTY LINK_DEPENDS ${FPE_VERSION_SCRIPT})
+endif()
+
 if(WIN32)
     target_link_libraries(fastplay_engine PRIVATE
         ${FASTPLAY_FFMPEG_DIR}/lib/avformat.lib ${FASTPLAY_FFMPEG_DIR}/lib/avcodec.lib
@@ -175,6 +187,18 @@ elseif(FASTPLAY_IOS)
         INSTALL_NAME_DIR "@rpath"
         BUILD_WITH_INSTALL_NAME_DIR TRUE
         LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out)
+elseif(FASTPLAY_ANDROID)
+    set(FPE_FFMPEG_LIB ${FASTPLAY_FFMPEG_DIR}/lib/${ANDROID_ABI})
+    target_link_libraries(fastplay_engine PRIVATE
+        ${FPE_FFMPEG_LIB}/libavformat.a ${FPE_FFMPEG_LIB}/libavcodec.a
+        ${FPE_FFMPEG_LIB}/libswresample.a ${FPE_FFMPEG_LIB}/libavutil.a
+        ${FPE_FFMPEG_LIB}/libcodec2.a
+        ${FPE_FFMPEG_LIB}/libmbedtls.a ${FPE_FFMPEG_LIB}/libmbedx509.a
+        ${FPE_FFMPEG_LIB}/libmbedcrypto.a
+        z m dl log android)
+    # Android devices can use either 4 KiB or 16 KiB pages.
+    target_link_options(fastplay_engine PRIVATE "LINKER:-z,max-page-size=16384")
+    set_target_properties(fastplay_engine PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out)
 else()
     find_package(CURL REQUIRED)
     target_link_libraries(fastplay_engine PRIVATE CURL::libcurl)
@@ -195,15 +219,6 @@ else()
             ${FASTPLAY_FFMPEG_DIR}/lib/libswresample.a ${FASTPLAY_FFMPEG_DIR}/lib/libavutil.a
             ${FASTPLAY_FFMPEG_DIR}/lib/libcodec2.a
             OpenSSL::SSL OpenSSL::Crypto z pthread dl m)
-        # Export only the fpe_ functions: the static FFmpeg and decoders inside
-        # stay private, so they can't clash with the host app's own copies (a
-        # GTK app's GStreamer may load the system FFmpeg into the same process).
-        set(FPE_VERSION_SCRIPT ${CMAKE_BINARY_DIR}/fastplay_engine.map)
-        file(WRITE ${FPE_VERSION_SCRIPT} "{ global: fpe_*; local: *; };\n")
-        target_link_options(fastplay_engine PRIVATE
-            "LINKER:--version-script=${FPE_VERSION_SCRIPT}" "LINKER:--exclude-libs,ALL"
-            "LINKER:--no-undefined")
-        set_property(TARGET fastplay_engine APPEND PROPERTY LINK_DEPENDS ${FPE_VERSION_SCRIPT})
     endif()
     set_target_properties(fastplay_engine PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out)
 endif()

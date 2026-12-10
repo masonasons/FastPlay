@@ -1,7 +1,7 @@
 name: FastPlay Engine
 
 # The engine as a library (cmake/engine_library.cmake) for other apps, built for
-# Windows, macOS, iOS and Linux on every push that could change it, and published to the
+# Windows, macOS, iOS, Android and Linux on every push that could change it, and published to the
 # engine-latest release: one zip per platform, each with the header
 # (include/fastplay_engine/fastplay_engine.h) and the library.
 
@@ -234,8 +234,54 @@ jobs:
           name: engine-linux
           path: fastplay-engine-linux-x64.zip
 
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download dependencies
+        run: bash download-deps.sh --skip-ffmpeg
+
+      - name: Install the NDK
+        run: |
+          sdkmanager "ndk;27.3.13750724"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
+
+      - name: Cache FFmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-android
+          key: ffmpeg-android-${{ hashFiles('ci/ffmpeg/**') }}
+
+      - name: Build FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: JOBS="$(nproc)" bash ci/ffmpeg/build.sh android ffmpeg-android
+
+      - name: Build and package the Android engine
+        run: |
+          mkdir -p pkg/include/fastplay_engine
+          cp include/fastplay_engine/fastplay_engine.h pkg/include/fastplay_engine/
+          for abi in arm64-v8a x86_64; do
+            cmake -S . -B "build-engine-$abi" -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-26 \
+              -DFASTPLAY_ENGINE_LIBRARY=ON -DCMAKE_BUILD_TYPE=Release
+            cmake --build "build-engine-$abi" --parallel "$(nproc)"
+            mkdir -p "pkg/lib/$abi"
+            "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" \
+              --strip-unneeded -o "pkg/lib/$abi/libfastplay_engine.so" \
+              "build-engine-$abi/out/libfastplay_engine.so"
+          done
+          (cd pkg && zip -r ../fastplay-engine-android.zip .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-android
+          path: fastplay-engine-android.zip
+
   release:
-    needs: [windows, macos, ios, linux]
+    needs: [windows, macos, ios, linux, android]
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:

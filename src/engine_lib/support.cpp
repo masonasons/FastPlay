@@ -5,6 +5,10 @@
 #include "support.h"
 
 #include "paths.h"
+#ifdef __ANDROID__
+#include "http.h"
+#include "version.h"
+#endif
 
 #include <chrono>
 #include <condition_variable>
@@ -162,7 +166,20 @@ std::wstring GetDataDirectory() {
     return dir;
 }
 
+#ifdef __ANDROID__
+const std::string& UserAgent() {
+    static const std::string agent = "FastPlay Engine/" APP_VERSION " (Android)";
+    return agent;
+}
+#endif
+
 std::wstring GetTempDir() {
+#ifdef __ANDROID__
+    {
+        std::lock_guard<std::mutex> lock(g_dataMutex);
+        if (!g_dataDir.empty()) return g_dataDir;
+    }
+#endif
     std::error_code ec;
     std::wstring dir = fs::temp_directory_path(ec).wstring();
     if (dir.empty()) dir = L".";

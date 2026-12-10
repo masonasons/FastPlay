@@ -179,9 +179,11 @@ std::string TitleOf(const audio::Decoder& decoder, const std::string& source) {
     return file.empty() ? source : file;
 }
 
+#ifndef __ANDROID__
 bool IsHttp(const std::wstring& url) {
     return url.compare(0, 7, L"http://") == 0 || url.compare(0, 8, L"https://") == 0;
 }
+#endif
 
 // A YouTube video's id from a link to it, or empty: watch?v=, youtu.be/,
 // /shorts/, /live/ and /embed/, on youtube.com, m., music. and youtube-nocookie.
@@ -215,7 +217,7 @@ std::wstring YouTubeVideoId(const std::wstring& url) {
 }
 
 bool YouTubeSupported() {
-#if defined(_WIN32) || (defined(__APPLE__) && !TARGET_OS_IPHONE) || defined(__linux__)
+#if defined(_WIN32) || (defined(__APPLE__) && !TARGET_OS_IPHONE) || (defined(__linux__) && !defined(__ANDROID__))
     return true;
 #else
     return false;
@@ -251,6 +253,7 @@ void OpenWorker(std::shared_ptr<PlayerState> p, int request, std::string source,
             fail(L"YouTube videos cannot be played here.");
             return;
         }
+#ifndef __ANDROID__
         YouTubeMedia media;
         std::weak_ptr<PlayerState> weak = p;
         auto status = [weak, request](const std::wstring& message) {
@@ -268,10 +271,12 @@ void OpenWorker(std::shared_ptr<PlayerState> p, int request, std::string source,
         }
         target = media.url.empty() ? media.file : media.url;
         title = WideToUtf8(media.channel.empty() ? media.title : media.channel + L" - " + media.title);
+#endif
     }
     if (!stillWanted()) return;
 
     std::unique_ptr<audio::Decoder> decoder = audio::OpenDecoder(target, error);
+#ifndef __ANDROID__
     // A link that redirects somewhere FFmpeg will not follow (https to http, say):
     // follow it here and try where it ends up
     if (!decoder && IsHttp(target) && stillWanted()) {
@@ -283,6 +288,7 @@ void OpenWorker(std::shared_ptr<PlayerState> p, int request, std::string source,
             decoder = audio::OpenDecoder(result.finalUrl, retryError);
         }
     }
+#endif
     if (!decoder) {
         fail(error.empty() ? L"It could not be played." : error);
         return;
@@ -419,12 +425,14 @@ FPE_API int fpe_is_youtube_url(const char* url) {
 }
 
 FPE_API void fpe_prepare_youtube(void) {
+#ifndef __ANDROID__
     if (!YouTubeSupported()) return;
     {
         std::lock_guard<std::mutex> lock(g_libraryMutex);
         if (!g_initialized) return;
     }
     std::thread([]() { YouTubePrepareTools(); }).detach();
+#endif
 }
 
 // ---- players ----

@@ -46,7 +46,9 @@ clone https://github.com/mstorsjo/fdk-aac.git deps/fdk-aac
 
 # FFmpeg: FastPlay's audio-only build (ci/ffmpeg). CI builds it in the job; a local
 # build takes CI's latest with the GitHub CLI, or builds it: ci/ffmpeg/build.sh macos ffmpeg
-if [ "$os" = linux ]; then
+if [ "${1:-}" = "--skip-ffmpeg" ]; then
+    : # The Android build supplies its own FFmpeg.
+elif [ "$os" = linux ]; then
     # No Linux FFmpeg in CI: built here (a few minutes), unless it is already
     if [ ! -f ffmpeg/lib/libavformat.a ]; then
         echo
