@@ -148,7 +148,8 @@ FPE_API int fpe_toggle_pause(fpe_player* player);
 FPE_API double fpe_position(fpe_player* player);
 FPE_API double fpe_length(fpe_player* player);
 FPE_API int fpe_is_live(fpe_player* player);
-/* To `seconds` (clamped to the length); 0 if it cannot seek (a live stream). */
+/* To `seconds`, clamped to the track or the saved range of a live stream.
+   Returns 0 if the source cannot seek. */
 FPE_API int fpe_seek(fpe_player* player, double seconds);
 FPE_API int fpe_seek_by(fpe_player* player, double delta_seconds);
 

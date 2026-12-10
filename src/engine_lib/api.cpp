@@ -359,7 +359,7 @@ void Pause(PlayerState& p) {
 }
 
 int Seek(PlayerState& p, double seconds) {
-    if (!p.engineReady || !p.engine.IsLoaded() || p.engine.IsLive()) return 0;
+    if (!p.engineReady || !p.engine.IsLoaded()) return 0;
     const double length = p.engine.Length();
     seconds = std::max(0.0, seconds);
     if (length > 0) seconds = std::min(seconds, length);
