@@ -244,7 +244,7 @@ jobs:
 
       - name: Install the NDK
         run: |
-          sdkmanager "ndk;27.3.13750724"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.3.13750724" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
 
       - name: Cache FFmpeg
