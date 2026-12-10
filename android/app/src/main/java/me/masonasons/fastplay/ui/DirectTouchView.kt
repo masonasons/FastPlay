@@ -63,6 +63,8 @@ class DirectTouchView(context: Context) : LinearLayout(context) {
     private var startY = 0f
     private var lastX = 0f
     private var lastY = 0f
+    /** The first finger down, which the gesture is measured by, until it lifts. */
+    private var pointerId = MotionEvent.INVALID_POINTER_ID
     private var fingers = 0
     private var scrubDirection = 0
     private var scrubbing = false
@@ -143,6 +145,7 @@ class DirectTouchView(context: Context) : LinearLayout(context) {
                 startY = event.y
                 lastX = event.x
                 lastY = event.y
+                pointerId = event.getPointerId(0)
                 fingers = 1
                 scrubbing = false
                 scrubDirection = 0
@@ -153,21 +156,38 @@ class DirectTouchView(context: Context) : LinearLayout(context) {
                 endScrub()  // a second finger is a two finger gesture, not a scrub
             }
             MotionEvent.ACTION_MOVE -> {
-                lastX = event.getX(0)
-                lastY = event.getY(0)
-                if (scrubMode && fingers == 1) drag(lastX - startX, lastY - startY)
+                if (track(event, event.findPointerIndex(pointerId)) && scrubMode && fingers == 1) {
+                    drag(lastX - startX, lastY - startY)
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                // Once the first finger lifts, the one still down doesn't move the gesture.
+                if (track(event, event.actionIndex)) pointerId = MotionEvent.INVALID_POINTER_ID
             }
             MotionEvent.ACTION_UP -> {
-                lastX = event.x
-                lastY = event.y
+                track(event, event.actionIndex)
                 if (scrubbing) endScrub() else finish(SystemClock.uptimeMillis() - downTime)
+                pointerId = MotionEvent.INVALID_POINTER_ID
                 fingers = 0
             }
             MotionEvent.ACTION_CANCEL -> {
                 endScrub()
+                pointerId = MotionEvent.INVALID_POINTER_ID
                 fingers = 0
             }
         }
+        return true
+    }
+
+    /**
+     * Where the first finger is, from the pointer at [index] when it is that finger. Pointer indexes
+     * shift as fingers lift, so the finger still down after the first lifts would otherwise be
+     * measured from where the first one started.
+     */
+    private fun track(event: MotionEvent, index: Int): Boolean {
+        if (index < 0 || event.getPointerId(index) != pointerId) return false
+        lastX = event.getX(index)
+        lastY = event.getY(index)
         return true
     }
 
