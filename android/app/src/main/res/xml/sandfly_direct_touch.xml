@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SandFly's direct touch: the player's touch area only (DirectTouchView), wherever it is shown -->
+<direct-touch>
+    <area view="@id/dev_nvgt_direct_touch_region" />
+</direct-touch>

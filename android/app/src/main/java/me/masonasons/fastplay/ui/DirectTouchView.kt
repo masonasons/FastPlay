@@ -29,9 +29,10 @@ import kotlin.math.hypot
  *   two fingers up or down       the parameter up or down
  *   two finger tap               play or pause
  *
- * With BackTalk's direct touch regions (development build 370 and later) the
- * touches come straight here while the screen reader runs, and FastPlay says
- * what each one did. Under TalkBack, which passes no touches through, the same
+ * With BackTalk's direct touch regions (development build 370 and later), or
+ * SandFly's direct touch declaration (xml/sandfly_direct_touch), the touches
+ * come straight here while the screen reader runs, and FastPlay says what each
+ * one did. Under TalkBack, which passes no touches through, the same
  * commands are this area's actions in TalkBack's actions menu.
  */
 @SuppressLint("ViewConstructor")
@@ -134,7 +135,7 @@ class DirectTouchView(context: Context) : LinearLayout(context) {
         get() = (if (scrubMode) "Hold and drag left or right to scrub back or forward, and swipe up or down to change the speed. "
         else "Swipe left or right to seek, up or down to change the seek unit. ") +
             "With two fingers, swipe left or right to choose an effect, up or down to adjust it, and tap to play or pause. " +
-            "With BackTalk's direct touch, or from the actions menu."
+            "With direct touch in BackTalk or SandFly, or from the actions menu."
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
