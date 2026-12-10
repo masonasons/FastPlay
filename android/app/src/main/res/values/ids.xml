@@ -2,6 +2,6 @@
 <resources>
     <!-- Where MainActivity shows the screen in front -->
     <item name="screen" type="id" />
-    <!-- The player's touch area: BackTalk passes touches straight to views with this ID -->
+    <!-- The player's touch area: BackTalk passes touches straight to views with this ID, and SandFly to the view xml/sandfly_direct_touch names -->
     <item name="dev_nvgt_direct_touch_region" type="id" />
 </resources>

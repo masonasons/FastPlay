@@ -91,5 +91,7 @@ is where recordings and downloads go, as the iPhone's Documents folder.
 The player's touch area (`ui/DirectTouchView.kt`) marks itself for BackTalk's
 direct touch regions (in BackTalk from development build 370), which pass its
 touches straight through: the manifest declares `dev.nvgt.capability.DIRECT_TOUCH_REGIONS`
-and the view has the ID `dev_nvgt_direct_touch_region`. Under TalkBack its commands are its actions in
-TalkBack's actions menu.
+and the view has the ID `dev_nvgt_direct_touch_region`. For SandFly's direct touch
+(0.8.0 and later), the manifest's `io.github.aaron_gh.sandfly.direct_touch` meta-data
+names `res/xml/sandfly_direct_touch.xml`, which declares that view as the only area.
+Under TalkBack its commands are its actions in TalkBack's actions menu.

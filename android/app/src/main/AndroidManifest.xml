@@ -37,6 +37,11 @@
             android:name="dev.nvgt.capability.DIRECT_TOUCH_REGIONS"
             android:value="true" />
 
+        <!-- SandFly passes touches straight to the areas an app declares: here the same touch area. -->
+        <meta-data
+            android:name="io.github.aaron_gh.sandfly.direct_touch"
+            android:resource="@xml/sandfly_direct_touch" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
