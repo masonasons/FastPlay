@@ -207,7 +207,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [build-windows, build-macos]
+    needs: [build-windows, build-macos, build-linux]
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
 
@@ -232,6 +232,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: macos-app
+          path: artifacts/
+
+      - name: Download Linux tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-x64
           path: artifacts/
 
       - name: List artifacts
@@ -270,6 +276,7 @@ jobs:
             - **Windows Installer:** FastPlayInstaller.exe (recommended for most users)
             - **Windows Portable:** FastPlay.zip (no installation required)
             - **macOS:** FastPlay-macOS.zip (macOS 11 or later, Apple silicon and Intel)
+            - **Linux (x86-64):** FastPlay-linux-x64.tar.gz
             - **Android:** FastPlay.apk (Android 8 or later)
 
             ## macOS installation
