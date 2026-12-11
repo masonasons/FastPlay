@@ -27,6 +27,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -893,7 +894,8 @@ bool IniNumber(const IniText& ini, const char* section, const char* key, double&
     if (!IniValue(ini, section, key, value) || value.empty()) return false;
     char* end = nullptr;
     number = strtod(value.c_str(), &end);
-    return end != value.c_str();
+    // strtod reads "nan" and "inf" too, which no setting can take
+    return end != value.c_str() && std::isfinite(number);
 }
 
 std::string Number(double value, int decimals) {
@@ -971,7 +973,7 @@ FPE_API int fpe_settings_import(fpe_player* player, const char* ini_text) {
     if (IniNumber(ini, "Playback", "Tempo", v)) { p->tempo = static_cast<float>(v); found++; }
     if (IniNumber(ini, "Playback", "Rate", v) && v > 0) { p->rate = static_cast<float>(v); found++; }
     if (IniNumber(ini, "Advanced", "TempoAlgorithm", v)) {
-        p->algorithm = static_cast<int>(v) == 1 ? TempoAlgorithm::Speedy : TempoAlgorithm::Signalsmith;
+        p->algorithm = v >= 1 && v < 2 ? TempoAlgorithm::Speedy : TempoAlgorithm::Signalsmith;
         found++;
     }
     if (IniNumber(ini, "Advanced", "SmoothSeek", v)) { p->smooth = v != 0; found++; }

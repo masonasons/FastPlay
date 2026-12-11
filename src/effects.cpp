@@ -280,6 +280,8 @@ void SetParamValue(ParamId id, float value) {
     const ParamDef* def = GetParamDef(id);
     if (!def) return;
 
+    if (!std::isfinite(value)) value = def->defaultValue;  // NaN passes the clamp
+
     // For Volume, respect the allow amplify setting
     float maxVal = def->maxValue;
     if (id == ParamId::Volume) {
