@@ -1266,6 +1266,10 @@ void Player::Unload() {
     // A decoder blocked on the network is asked to give up, then the threads are
     // held while it goes.
     if (g.decoder) g.decoder->Abort();
+    // The decoder is destroyed after the locks below are released, as this function
+    // returns: a decoder with a thread of its own (MIDI to an output port) asks for
+    // the position, which takes mixMutex, and its destructor waits for that thread.
+    std::unique_ptr<Decoder> unloaded;
     std::unique_lock<std::mutex> mix(g.mixMutex);
     std::lock_guard<std::mutex> decode(g.decodeMutex);
     g.loaded = false;
@@ -1273,7 +1277,7 @@ void Player::Unload() {
     g.scrub.reset();
     {
         std::lock_guard<std::mutex> use(g.decoderMutex);
-        g.decoder.reset();
+        unloaded = std::move(g.decoder);
         std::lock_guard<std::mutex> feed(g.feedMutex);
         g.feedGeneration++;
         g.reverse = false;
