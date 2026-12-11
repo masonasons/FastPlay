@@ -25,6 +25,7 @@ const size_t kMaxUnits = 8 * 1000 * 1000;  // access units: two days at 21 ms
 const size_t kHeaderBytes = 44;
 const int kMaxChannels = 8;
 const int kMaxFrame = 4096;                 // samples per channel a unit can decode to
+const uint32_t kMaxUnitBytes = 1u << 20;    // far more than any AAC access unit
 const uint32_t kAotUsac = 42;
 
 // The MP4 audio track that is xHE-AAC, with its AudioSpecificConfig.
@@ -67,12 +68,20 @@ bool ReadConfig(Span stsd, std::vector<uint8_t>& asc) {
     if (!descriptor(0x03, size) || end - p < 3) return false;  // ES_Descriptor
     uint8_t flags = p[2];
     p += 3;
-    if (flags & 0x80) p += 2;             // depends on another stream
+    // Each field is checked before it is stepped over: a pointer past the end is
+    // undefined even before it is read.
+    if (flags & 0x80) {                   // depends on another stream
+        if (end - p < 2) return false;
+        p += 2;
+    }
     if (flags & 0x40) {                   // a URL
-        if (p >= end) return false;
+        if (end - p < 1 || end - p < 1 + *p) return false;
         p += 1 + *p;
     }
-    if (flags & 0x20) p += 2;             // OCR stream
+    if (flags & 0x20) {                   // OCR stream
+        if (end - p < 2) return false;
+        p += 2;
+    }
     if (!descriptor(0x04, size) || end - p < 13) return false;  // DecoderConfigDescriptor
     p += 13;
     if (!descriptor(0x05, size) || size == 0) return false;     // DecoderSpecificInfo
@@ -258,6 +267,8 @@ private:
         INT_PCM out[kMaxFrame * kMaxChannels];
         while (m_next < table.sizes.size()) {
             size_t i = m_next++;
+            // The size is the file's word: a damaged table could ask for gigabytes
+            if (table.sizes[i] > kMaxUnitBytes) return false;
             m_unit.resize(table.sizes[i]);
             if (!Seek(m_file, table.offsets[i]) || fread(m_unit.data(), 1, m_unit.size(), m_file) != m_unit.size()) {
                 return false;
