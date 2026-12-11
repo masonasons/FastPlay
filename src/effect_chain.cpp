@@ -720,6 +720,8 @@ float EffectChain::Get(ParamId id) const {
 void EffectChain::Set(ParamId id, float value) {
     const ParamDef* def = FindParamDef(id);
     if (!def) return;
+    // NaN passes every clamp, and the effects turn values into delays and indexes
+    if (!std::isfinite(value)) value = def->defaultValue;
     m->values[static_cast<int>(id)] = clamp_val(value, def->minValue, def->maxValue);
 
     switch (id) {
@@ -776,7 +778,7 @@ void EffectChain::Set(ParamId id, float value) {
             break;
         case ParamId::SpatialMode:
             if (m->spatial) {
-                int mode = static_cast<int>(value + 0.5f);
+                int mode = static_cast<int>(m->V(id) + 0.5f);  // the clamped value
                 if (mode >= 2) {
                     m->spatial->SetRoomPreset(mode - 2);
                     m->spatial->SetMode(SpatialMode::Speakers);

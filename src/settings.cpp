@@ -12,6 +12,7 @@
 #include "utils.h"
 #include "commands.h"
 #include <algorithm>
+#include <cmath>
 #include <cwchar>
 #include <cstdio>
 
@@ -279,7 +280,10 @@ static float IniGetFloat(const wchar_t* section, const wchar_t* key, float defau
     wchar_t buf[32] = {0};
     IniGetString(section, key, L"", buf, 32, path);
     if (buf[0] == L'\0') return defaultVal;
-    return static_cast<float>(std::wcstod(buf, nullptr));
+    wchar_t* end = nullptr;
+    const float value = static_cast<float>(std::wcstod(buf, &end));
+    // wcstod reads "nan" and "inf" too, which no setting can take
+    return end != buf && std::isfinite(value) ? value : defaultVal;
 }
 
 // Load DSP effect settings (call after InitEffects)
