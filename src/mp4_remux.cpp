@@ -65,7 +65,14 @@ bool IsContainer(uint32_t type) {
     }
 }
 
-bool ParseBoxes(const uint8_t* p, const uint8_t* end, std::vector<Box>& out) {
+// Real files nest a handful of boxes deep (moof > traf > trun); a file nesting
+// containers thousands deep would otherwise run the stack out.
+const int kMaxBoxDepth = 16;
+// More than any fragment holds (a minute of 48 kHz audio is under 3000 AAC frames)
+const uint32_t kMaxRunSamples = 1u << 20;
+
+bool ParseBoxes(const uint8_t* p, const uint8_t* end, std::vector<Box>& out, int depth = 0) {
+    if (depth > kMaxBoxDepth) return false;
     while (end - p >= 8) {
         uint64_t size = Read32(p);
         uint32_t type = Read32(p + 4);
@@ -82,7 +89,7 @@ bool ParseBoxes(const uint8_t* p, const uint8_t* end, std::vector<Box>& out) {
         box.type = type;
         if (IsContainer(type)) {
             box.container = true;
-            if (!ParseBoxes(p + header, p + size, box.children)) return false;
+            if (!ParseBoxes(p + header, p + size, box.children, depth + 1)) return false;
         } else {
             box.data.assign(p + header, p + size);
         }
@@ -205,6 +212,9 @@ bool ReadFragment(std::vector<Box>& moof, uint64_t moofStart, uint32_t trackId, 
             size_t perSample = ((tflags & 0x100) ? 4 : 0) + ((tflags & 0x200) ? 4 : 0) +
                                ((tflags & 0x400) ? 4 : 0) + ((tflags & 0x800) ? 4 : 0);
             if (d.size() < p + static_cast<uint64_t>(count) * perSample) return false;
+            // With no per-sample fields the size check above passes for any count:
+            // no fragment of audio holds millions of samples.
+            if (count > kMaxRunSamples) return false;
             uint64_t total = 0;
             for (uint32_t i = 0; i < count; i++) {
                 uint32_t duration = defaults.duration, size = defaults.size;
@@ -324,6 +334,7 @@ bool DefragmentMp4(const std::wstring& inPath, const std::wstring& outPath,
     Box* stsd = stbl ? Find(stbl->children, Tag('s', 't', 's', 'd')) : nullptr;
     if (!tkhd || !mdhd || !stsd || tkhd->data.size() < 16) return false;
     const Bytes& tk = tkhd->data;
+    if (tk[0] == 1 && tk.size() < 24) return false;  // version 1: 64-bit times first
     uint32_t trackId = Read32(&tk[tk[0] == 1 ? 20 : 12]);
 
     Defaults trex;
