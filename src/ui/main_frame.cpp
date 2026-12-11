@@ -24,6 +24,8 @@
 #if defined(__WXOSX__) || defined(__WXGTK__)
 #include "system_keys.h"
 #include "version.h"
+
+#include <mutex>
 #endif
 #ifdef __WXGTK__
 #include <gtk/gtk.h>
@@ -1358,6 +1360,11 @@ void MainFrame::Shutdown() {
     CloseDatabase();
     FreeAudio();
     FreeSpeech();
+    // Work already queued for the UI thread (media keys, hotkeys, a worker's
+    // result) may still run before the window is deleted: it finds no window,
+    // rather than one whose player and database are gone.
+    StopUiThreadPosts();
+    if (g_mainFrame == this) g_mainFrame = nullptr;
 }
 
 // ---------------------------------------------------------------------------
@@ -1370,10 +1377,25 @@ void PostCommand(int commandId, int param) {
     });
 }
 
+// Worker threads post from anywhere, also while FastPlay ends: the lock keeps
+// StopUiThreadPosts from returning while a post is under way, and is never
+// destroyed, so it is still there for threads that outlive the app.
+static std::mutex& UiPostMutex() {
+    static std::mutex* mutex = new std::mutex;
+    return *mutex;
+}
+static bool g_uiPostsStopped = false;
+
 void RunOnUiThread(std::function<void()> fn) {
-    if (wxTheApp) {
+    std::lock_guard<std::mutex> lock(UiPostMutex());
+    if (!g_uiPostsStopped && wxTheApp) {
         wxTheApp->CallAfter(std::move(fn));
     }
+}
+
+void StopUiThreadPosts() {
+    std::lock_guard<std::mutex> lock(UiPostMutex());
+    g_uiPostsStopped = true;
 }
 
 static long IconStyle(MessageIcon icon) {

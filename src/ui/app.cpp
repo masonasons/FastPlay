@@ -237,6 +237,7 @@ int FastPlayApp::OnExit() {
     // when no window handles it): shut down here then, or the library's thread is
     // still running as FastPlay exits, and it crashes.
     if (MainFrame* frame = GetMainFrame()) frame->Shutdown();
+    StopUiThreadPosts();  // also when the window never opened
     m_server.reset();
     m_instance.reset();
     return wxApp::OnExit();
