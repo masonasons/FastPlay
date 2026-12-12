@@ -1541,6 +1541,9 @@ bool Player::ReleaseScrub(bool toStandstill) {
         direction = g.scrub->Direction();
         top = g.scrub->TopSpeed();
         speed = g.scrub->HeardSpeed(g.played.load());
+        // Playing on: turned at once the way it plays, winding down to normal
+        // speed from there. To a standstill: on the way it was going.
+        if (!toStandstill) direction = g.playReverse ? -1 : 1;
     }
     // From what is heard now, not from what was made ahead of it: the wind down
     // starts at once, at the speed being heard

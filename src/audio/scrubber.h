@@ -9,8 +9,8 @@
 // Its input is the decoded audio in the order it is to be heard: forward, or for
 // scrubbing backward, the source reversed (the decode thread reads it backward).
 // Tape: resampled, so pitch rises with speed, spinning up over a moment; let go,
-// it winds back down (to normal speed going forward, to a stop going back or
-// from a pause). Spring: time-stretched
+// it winds back down (to normal speed, the way it plays, or from a pause to a
+// stop). Spring: time-stretched
 // (Signalsmith Stretch), so pitch stays, and it winds up the longer it is held,
 // doubling in speed every half second (ScrubTiming) up to the top speed.
 //
@@ -35,8 +35,8 @@ namespace audio {
 class Scrubber {
 public:
     // How it starts: held (spinning up), or winding down from `fromSpeed` (a tape
-    // let go of): forward to normal speed, back to a standstill; or to a
-    // standstill either way (a scrub from a pause, which pauses again after).
+    // let go of): to normal speed, to play on; or to a standstill (a scrub from a
+    // pause, which pauses again after).
     enum class Begin { Held, WindDown, WindDownToStop };
 
     // `speed`: tape's speed, or spring's top speed (times normal).

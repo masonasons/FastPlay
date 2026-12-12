@@ -223,8 +223,9 @@ FPE_API int fpe_scrub_start(fpe_player* player, int style, int direction, float 
 FPE_API void fpe_scrub_speed(fpe_player* player, float speed);
 /* Carries on playing normally from wherever it got to. */
 FPE_API int fpe_scrub_stop(fpe_player* player);
-/* Tape let go of: winds back down (to normal speed forward, to a stop going
-   back), then FPE_EVENT_SCRUB_ENDED. 0 for spring (use fpe_scrub_stop()). */
+/* Tape let go of: turns at once the way it plays and winds back down to normal
+   speed from there, then FPE_EVENT_SCRUB_ENDED. 0 for spring (use
+   fpe_scrub_stop()). */
 FPE_API int fpe_scrub_release(fpe_player* player);
 /* The tape stop: from normal speed to a standstill, then FPE_EVENT_SCRUB_ENDED
    (pause or stop for real then). 0 if nothing is playing (or it has played to
