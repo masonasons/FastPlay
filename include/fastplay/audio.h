@@ -187,7 +187,9 @@ struct ScrubTiming {
     double tapeStart = 0.6;       // the tape start: a standstill to normal speed
 };
 void SetScrubTiming(const ScrubTiming& timing);
-bool StartScrub(ScrubStyle style, int direction, float speed);
+// `fromStandstill`: tape spins up from a stop (scrubbing from a pause) rather
+// than from normal speed
+bool StartScrub(ScrubStyle style, int direction, float speed, bool fromStandstill = false);
 void SetScrubSpeed(float speed);
 bool StopScrub();
 bool IsScrubbing();
@@ -317,7 +319,7 @@ public:
     bool Seek(double seconds);
     bool LiveRange(double& start, double& live);
 
-    bool StartScrub(ScrubStyle style, int direction, float speed);
+    bool StartScrub(ScrubStyle style, int direction, float speed, bool fromStandstill = false);
     void SetScrubSpeed(float speed);
     bool StopScrub();
     bool IsScrubbing();

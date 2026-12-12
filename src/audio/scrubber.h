@@ -8,7 +8,8 @@
 //
 // Its input is the decoded audio in the order it is to be heard: forward, or for
 // scrubbing backward, the source reversed (the decode thread reads it backward).
-// Tape: resampled, so pitch rises with speed, spinning up over a moment; let go,
+// Tape: resampled, so pitch rises with speed, spinning up over a moment (from
+// normal speed, or from a pause, from a standstill); let go,
 // it winds back down (to normal speed, the way it plays, or from a pause to a
 // stop). Spring: time-stretched
 // (Signalsmith Stretch), so pitch stays, and it winds up the longer it is held,
@@ -34,10 +35,11 @@ namespace audio {
 
 class Scrubber {
 public:
-    // How it starts: held (spinning up), or winding down from `fromSpeed` (a tape
-    // let go of): to normal speed, to play on; or to a standstill (a scrub from a
-    // pause, which pauses again after).
-    enum class Begin { Held, WindDown, WindDownToStop };
+    // How it starts: held (spinning up from normal speed, or for tape from a
+    // pause, from a standstill), or winding down from `fromSpeed` (a tape let go
+    // of): to normal speed, to play on; or to a standstill (a scrub from a pause,
+    // which pauses again after).
+    enum class Begin { Held, HeldFromStandstill, WindDown, WindDownToStop };
 
     // `speed`: tape's speed, or spring's top speed (times normal).
     Scrubber(ScrubStyle style, int direction, float speed, int sourceRate, int outputRate, double start,
@@ -77,6 +79,7 @@ private:
     uint64_t m_phaseStart = 0;   // output frame the phase began at
     double m_phaseFrom = 1.0;    // and the speed it began from
     bool m_toStandstill = false; // winding down to a stop, forward too
+    bool m_fromStandstill = false; // tape spinning up from a stop, not from normal speed
     double m_speed = 1.0;        // the speed now
     bool m_finished = false, m_finishTaken = false;
     uint64_t m_finishedAt = 0;   // the output frame it was wound down by

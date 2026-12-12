@@ -83,7 +83,7 @@ struct Scrubber::Shift {
 
 Scrubber::Scrubber(ScrubStyle style, int direction, float speed, int sourceRate, int outputRate, double start,
                    const ScrubTiming& timing, Begin begin, double fromSpeed)
-    : m_style(begin == Begin::Held ? style : ScrubStyle::Tape),
+    : m_style(begin == Begin::Held || begin == Begin::HeldFromStandstill ? style : ScrubStyle::Tape),
       m_timing(timing),
       m_direction(direction < 0 ? -1 : 1),
       m_topSpeed(speed),
@@ -98,7 +98,8 @@ Scrubber::Scrubber(ScrubStyle style, int direction, float speed, int sourceRate,
 #else
     m_style = ScrubStyle::Tape;  // nothing to stretch with
 #endif
-    if (begin != Begin::Held) {
+    m_fromStandstill = begin == Begin::HeldFromStandstill;
+    if (begin == Begin::WindDown || begin == Begin::WindDownToStop) {
         m_phase = Phase::Release;
         m_phaseFrom = fromSpeed;
         m_toStandstill = begin == Begin::WindDownToStop;
@@ -116,7 +117,11 @@ double Scrubber::HeardSpeed(uint64_t played) const {
         return std::min(top, std::pow(2.0, held / m_timing.springDoubling));
     }
     if (m_timing.tapeSpinUp <= 0) return top;
-    return std::pow(top, std::min(1.0, held / m_timing.tapeSpinUp));
+    const double t = std::min(1.0, held / m_timing.tapeSpinUp);
+    // From a standstill, evenly up to speed (as letting go winds it down to one);
+    // from normal speed, evenly in pitch
+    if (m_fromStandstill) return top * t;
+    return std::pow(top, t);
 }
 
 bool Scrubber::TakeFinished(uint64_t played) {
@@ -247,7 +252,8 @@ int Scrubber::Generate(PcmSource& source, float* out, int frames) {
             break;
         }
         Resample(out + static_cast<size_t>(done) * kChannels, n, step);
-        if (m_phase != Phase::Held && speed < kQuietSpeed) {
+        // Faded in or out near a standstill: winding down, or spinning up from one
+        if (speed < kQuietSpeed) {
             const float level = static_cast<float>(speed / kQuietSpeed);
             for (int i = 0; i < n * kChannels; i++) out[static_cast<size_t>(done) * kChannels + i] *= level;
         }

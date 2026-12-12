@@ -709,8 +709,9 @@ void StartScrubbing(int direction) {
     if (!audio::IsScrubbing()) g_pausedBeforeScrub = !IsPlaying();
     const bool tape = g_seekMode == SEEK_MODE_TAPE;
     ApplyScrubTiming();
+    // Tape from a pause or stop spins up from a standstill, not from normal speed
     if (!audio::StartScrub(tape ? audio::ScrubStyle::Tape : audio::ScrubStyle::Spring, direction,
-                           static_cast<float>(tape ? g_tapeSpeed : g_springSpeed))) {
+                           static_cast<float>(tape ? g_tapeSpeed : g_springSpeed), !IsPlaying())) {
         return;
     }
     if (!IsPlaying()) audio::Play();

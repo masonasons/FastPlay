@@ -1471,7 +1471,7 @@ bool Player::Seek(double seconds) {
     return Reposition(g, seconds, nullptr, 0);
 }
 
-bool Player::StartScrub(ScrubStyle style, int direction, float speed) {
+bool Player::StartScrub(ScrubStyle style, int direction, float speed, bool fromStandstill) {
     Engine& g = *m;
     if (!g.loaded) return false;
     double floor = 0, live = 0;
@@ -1480,7 +1480,8 @@ bool Player::StartScrub(ScrubStyle style, int direction, float speed) {
         floor += 1.0;  // clear of what is about to be dropped
     }
     double from = Position();
-    auto scrub = std::make_unique<Scrubber>(style, direction, speed, g.sourceRate, g.outputRate, from, g.scrubTiming);
+    auto scrub = std::make_unique<Scrubber>(style, direction, speed, g.sourceRate, g.outputRate, from, g.scrubTiming,
+                                            fromStandstill ? Scrubber::Begin::HeldFromStandstill : Scrubber::Begin::Held);
     SetScrubSound(g, *scrub);
     // Backward, the source is read in chunks: longer the faster it goes, so the
     // seeks between them stay few
@@ -1770,7 +1771,9 @@ double Length() { return DefaultPlayer().Length(); }
 bool IsLive() { return DefaultPlayer().IsLive(); }
 bool LiveRange(double& start, double& live) { return DefaultPlayer().LiveRange(start, live); }
 bool Seek(double seconds) { return DefaultPlayer().Seek(seconds); }
-bool StartScrub(ScrubStyle style, int direction, float speed) { return DefaultPlayer().StartScrub(style, direction, speed); }
+bool StartScrub(ScrubStyle style, int direction, float speed, bool fromStandstill) {
+    return DefaultPlayer().StartScrub(style, direction, speed, fromStandstill);
+}
 void SetScrubSpeed(float speed) { return DefaultPlayer().SetScrubSpeed(speed); }
 bool StopScrub() { return DefaultPlayer().StopScrub(); }
 bool IsScrubbing() { return DefaultPlayer().IsScrubbing(); }
