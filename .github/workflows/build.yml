@@ -193,6 +193,17 @@ jobs:
           path: ffmpeg
           key: ffmpeg-linux-x64-ubuntu-22.04-${{ hashFiles('ci/ffmpeg/**') }}
 
+      # As on Windows and macOS: CMake fetches and builds wxWidgets and the other
+      # dependencies into build-linux/ on the first build; keep that between runs
+      # so each build does not repeat it.
+      - name: Cache CMake dependencies
+        uses: actions/cache@v4
+        with:
+          path: build-linux
+          key: cmake-deps-linux-x64-ubuntu-22.04-${{ hashFiles('CMakeLists.txt') }}
+          # A change to CMakeLists.txt starts from the last build, not from nothing
+          restore-keys: cmake-deps-linux-x64-ubuntu-22.04-
+
       - name: Build FastPlay
         run: |
           bash build-linux.sh
