@@ -16,8 +16,13 @@
 // `param` is passed to commands that take one (IDM_PLAY_NEXT: 1 = load without playing).
 void PostCommand(int commandId, int param = 0);
 
-// Run `fn` on the UI thread, after the current event has been handled.
+// Run `fn` on the UI thread, after the current event has been handled. Once
+// FastPlay has shut down (StopUiThreadPosts), `fn` is dropped.
 void RunOnUiThread(std::function<void()> fn);
+
+// From here on RunOnUiThread does nothing: worker threads still running as
+// FastPlay closes cannot reach the app object as it is deleted.
+void StopUiThreadPosts();
 
 enum class MessageIcon { Info, Warning, Error, Question };
 

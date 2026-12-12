@@ -1187,8 +1187,10 @@ struct DownloadJob {
 	YouTubeToolSettings tools;
 };
 
-std::mutex g_downloadMutex;
-std::deque<DownloadJob> g_downloadQueue;
+// Never destroyed: the download thread is detached, and a yt-dlp download it
+// waits on can end after FastPlay has quit and static objects are gone.
+std::mutex& g_downloadMutex = *new std::mutex;
+std::deque<DownloadJob>& g_downloadQueue = *new std::deque<DownloadJob>;
 bool g_downloadRunning = false;
 
 void SpeakLater(const std::wstring& message) {
