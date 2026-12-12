@@ -291,7 +291,9 @@ void CenterCancelProcessor::ProcessFloat(float* input, int inputFrames, float* o
             m_outputBufferL[readIdx] = 0.0f;
             m_outputBufferR[readIdx] = 0.0f;
 
-            m_outputPos++;
+            // Kept within the buffer: a count of every frame played would pass
+            // INT_MAX after hours of playback and go negative.
+            if (++m_outputPos >= (int)m_outputBufferL.size()) m_outputPos = 0;
             m_outputAvail--;
             outIdx++;
         } else {
