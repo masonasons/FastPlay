@@ -98,9 +98,10 @@ Scrubber::Scrubber(ScrubStyle style, int direction, float speed, int sourceRate,
 #else
     m_style = ScrubStyle::Tape;  // nothing to stretch with
 #endif
-    if (begin == Begin::WindDown) {
+    if (begin != Begin::Held) {
         m_phase = Phase::Release;
         m_phaseFrom = fromSpeed;
+        m_toStandstill = begin == Begin::WindDownToStop;
     }
     m_points.push_back({0, start});
 }
@@ -135,9 +136,9 @@ double Scrubber::Speed() const {
         case Phase::Release:
         default: {
             const double t = m_timing.tapeSpinDown > 0 ? std::min(1.0, since / m_timing.tapeSpinDown) : 1.0;
-            // Forward, back down to normal speed (evenly in pitch); backward, slowing
-            // to a stop before it plays on forward
-            if (m_direction > 0) return std::pow(std::max(1.0, m_phaseFrom), 1.0 - t);
+            // Forward, back down to normal speed (evenly in pitch); backward, or to
+            // pause again after, slowing to a stop
+            if (m_direction > 0 && !m_toStandstill) return std::pow(std::max(1.0, m_phaseFrom), 1.0 - t);
             return m_phaseFrom * (1.0 - t);
         }
     }
@@ -210,7 +211,7 @@ int Scrubber::Generate(PcmSource& source, float* out, int frames) {
         m_speed = speed;
         if (m_phase != Phase::Held) {
             // Wound down: to normal speed (and on at it), or to a standstill
-            const bool atNormal = m_phase == Phase::Release && m_direction > 0 && speed <= 1.0001;
+            const bool atNormal = m_phase == Phase::Release && m_direction > 0 && !m_toStandstill && speed <= 1.0001;
             if ((atNormal || speed < kStopped) && !m_finished) {
                 m_finished = true;
                 m_finishedAt = m_produced;

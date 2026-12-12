@@ -9,7 +9,8 @@
 // Its input is the decoded audio in the order it is to be heard: forward, or for
 // scrubbing backward, the source reversed (the decode thread reads it backward).
 // Tape: resampled, so pitch rises with speed, spinning up over a moment; let go,
-// it winds back down (to normal speed going forward, to a stop going back). Spring: time-stretched
+// it winds back down (to normal speed going forward, to a stop going back or
+// from a pause). Spring: time-stretched
 // (Signalsmith Stretch), so pitch stays, and it winds up the longer it is held,
 // doubling in speed every half second (ScrubTiming) up to the top speed.
 //
@@ -34,8 +35,9 @@ namespace audio {
 class Scrubber {
 public:
     // How it starts: held (spinning up), or winding down from `fromSpeed` (a tape
-    // let go of).
-    enum class Begin { Held, WindDown };
+    // let go of): forward to normal speed, back to a standstill; or to a
+    // standstill either way (a scrub from a pause, which pauses again after).
+    enum class Begin { Held, WindDown, WindDownToStop };
 
     // `speed`: tape's speed, or spring's top speed (times normal).
     Scrubber(ScrubStyle style, int direction, float speed, int sourceRate, int outputRate, double start,
@@ -60,7 +62,7 @@ public:
     float TopSpeed() const { return m_topSpeed; }
     // The speed of what is heard at output frame `played`, while held
     double HeardSpeed(uint64_t played) const;
-    // Wound down (to normal speed, or going back, to a standstill) and heard to the end of it,
+    // Wound down (to normal speed, or to a standstill) and heard to the end of it,
     // `played` being the output frames heard: true once
     bool TakeFinished(uint64_t played);
     // Winding down rather than held
@@ -74,6 +76,7 @@ private:
     Phase m_phase = Phase::Held;
     uint64_t m_phaseStart = 0;   // output frame the phase began at
     double m_phaseFrom = 1.0;    // and the speed it began from
+    bool m_toStandstill = false; // winding down to a stop, forward too
     double m_speed = 1.0;        // the speed now
     bool m_finished = false, m_finishTaken = false;
     uint64_t m_finishedAt = 0;   // the output frame it was wound down by

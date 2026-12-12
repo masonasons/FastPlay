@@ -719,8 +719,8 @@ void StartScrubbing(int direction) {
 
 void StopScrubbing() {
     if (!audio::IsScrubbing() || g_scrubEnding != ScrubEnding::None) return;
-    // Tape winds back down first
-    if (g_seekMode == SEEK_MODE_TAPE && g_tapeSpinDown && audio::ReleaseScrub()) {
+    // Tape winds back down first: to a standstill if it pauses again after
+    if (g_seekMode == SEEK_MODE_TAPE && g_tapeSpinDown && audio::ReleaseScrub(g_pausedBeforeScrub)) {
         g_scrubEnding = ScrubEnding::Release;
         return;
     }

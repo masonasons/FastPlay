@@ -192,9 +192,10 @@ void SetScrubSpeed(float speed);
 bool StopScrub();
 bool IsScrubbing();
 // Tape let go of: it winds back down (to normal speed going forward, to a stop
-// going back), then the scrub end handler is called. False for spring, which
-// stops at once (call StopScrub()).
-bool ReleaseScrub();
+// going back, or with `toStandstill`, to a stop either way: for a scrub that
+// pauses again after), then the scrub end handler is called. False for spring,
+// which stops at once (call StopScrub()).
+bool ReleaseScrub(bool toStandstill = false);
 // The tape stop effect: what is heard slows from normal speed down to a
 // standstill, then the scrub end handler is called (to pause or stop for real,
 // which ends it; played again, it carries on from where the tape stopped). It
@@ -321,7 +322,7 @@ public:
     bool IsScrubbing();
     bool SetReverse(bool on);
     bool IsReverse();
-    bool ReleaseScrub();
+    bool ReleaseScrub(bool toStandstill = false);
     bool TapeStop();
     bool IsTapeStopping();
     bool CancelTapeStop();
