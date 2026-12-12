@@ -586,12 +586,15 @@ static const char* const kSeekModeNames[] = {"Jump seeking", "Spring seeking", "
 
 // Paused (or stopped) before scrubbing: paused again after
 static bool g_pausedBeforeScrub = false;
+// The way the arrow held last scrubs: -1 back, 1 forward
+static int g_scrubDirection = 1;
 
 // What is waiting for tape to wind down: a seek key let go of, or a pause or stop
 // with the tape stop effect
 enum class ScrubEnding { None, Release, Pause, Stop };
 static ScrubEnding g_scrubEnding = ScrubEnding::None;
 static void FinishScrubbing();
+static void ApplyScrubTiming();
 static void StopNow();
 
 static std::string SpeedText(int speed) { return std::to_string(speed) + " times"; }
@@ -631,7 +634,14 @@ static void ScrubWoundDown() {
     // (Unless something else happened meanwhile)
     switch (ending) {
         case ScrubEnding::Release:
-            if (audio::IsScrubbing()) FinishScrubbing();
+            if (!audio::IsScrubbing()) break;
+            FinishScrubbing();
+            // Wound down to a standstill going back, and playing on: the tape
+            // spins straight back up to normal speed, going forward
+            if (!g_pausedBeforeScrub && g_scrubDirection < 0) {
+                ApplyScrubTiming();
+                audio::TapeStart();
+            }
             break;
         case ScrubEnding::Pause:
             if (!audio::IsTapeStopping()) break;
@@ -713,6 +723,7 @@ void StartScrubbing(int direction) {
                            static_cast<float>(tape ? g_tapeSpeed : g_springSpeed))) {
         return;
     }
+    g_scrubDirection = direction < 0 ? -1 : 1;
     if (!IsPlaying()) audio::Play();
     UpdateStatusBar();
 }
