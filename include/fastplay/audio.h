@@ -187,14 +187,18 @@ struct ScrubTiming {
     double tapeStart = 0.6;       // the tape start: a standstill to normal speed
 };
 void SetScrubTiming(const ScrubTiming& timing);
-bool StartScrub(ScrubStyle style, int direction, float speed);
+// `fromStandstill`: tape spins up from a stop (scrubbing from a pause) rather
+// than from normal speed
+bool StartScrub(ScrubStyle style, int direction, float speed, bool fromStandstill = false);
 void SetScrubSpeed(float speed);
 bool StopScrub();
 bool IsScrubbing();
-// Tape let go of: it winds back down (to normal speed going forward, to a stop
-// going back), then the scrub end handler is called. False for spring, which
-// stops at once (call StopScrub()).
-bool ReleaseScrub();
+// Tape let go of: it turns at once the way it plays and winds back down to
+// normal speed from there; or with `toStandstill` (for a scrub that pauses
+// again after), it winds down to a stop the way it was going. Then the scrub
+// end handler is called. False for spring, which stops at once (call
+// StopScrub()).
+bool ReleaseScrub(bool toStandstill = false);
 // The tape stop effect: what is heard slows from normal speed down to a
 // standstill, then the scrub end handler is called (to pause or stop for real,
 // which ends it; played again, it carries on from where the tape stopped). It
@@ -315,13 +319,13 @@ public:
     bool Seek(double seconds);
     bool LiveRange(double& start, double& live);
 
-    bool StartScrub(ScrubStyle style, int direction, float speed);
+    bool StartScrub(ScrubStyle style, int direction, float speed, bool fromStandstill = false);
     void SetScrubSpeed(float speed);
     bool StopScrub();
     bool IsScrubbing();
     bool SetReverse(bool on);
     bool IsReverse();
-    bool ReleaseScrub();
+    bool ReleaseScrub(bool toStandstill = false);
     bool TapeStop();
     bool IsTapeStopping();
     bool CancelTapeStop();
