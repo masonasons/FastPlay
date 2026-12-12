@@ -1556,11 +1556,8 @@ void OptionsDialog::OnConvBrowse(wxCommandEvent&) {
         g_convolutionIRPath = filePath;
         // Display just the filename
         m_convIR->SetValue(WX(FileNameOnly(filePath)));
-        // Load the IR file
-        ConvolutionReverb* conv = GetConvolutionReverb();
-        if (conv) {
-            conv->LoadIR(filePath.c_str());
-        }
+        // Through the effect chain: the reverb may be playing
+        LoadConvolutionIR(filePath);
     }
 }
 

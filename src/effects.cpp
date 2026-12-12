@@ -45,6 +45,11 @@ static audio::EffectChain& Chain() {
 
 static const std::vector<ParamDef>& Defs() { return audio::ParamDefs(); }
 
+bool LoadConvolutionIR(const std::wstring& path) {
+    std::wstring error;
+    return Chain().LoadImpulseResponse(path, error);
+}
+
 // Current parameter index for cycling
 static int g_currentParamIndex = 0;
 

@@ -25,6 +25,10 @@ void RemoveDSPEffects(); // Call before stream destruction
 // Reverb algorithm selection (0=Off, 1=Simple, 2=Advanced)
 void SetReverbAlgorithm(int algorithm);
 
+// Loads an impulse response into the convolution reverb. Safe while it plays:
+// the effect is out of the chain while it changes.
+bool LoadConvolutionIR(const std::wstring& path);
+
 // Parameter getters
 float GetParamValue(ParamId id);
 const char* GetParamName(ParamId id);
