@@ -232,6 +232,7 @@ public:
             return Fail(error, L"Out of memory.");
         }
         m_codec->pkt_timebase = stream->time_base;
+        m_timeBase = stream->time_base;
         if (avcodec_open2(m_codec, codec, nullptr) < 0) return Fail(error, L"Its audio could not be decoded.");
         if (m_codec->sample_rate <= 0) return Fail(error, L"Its audio has no sample rate.");
 
@@ -516,7 +517,7 @@ private:
     // Averages the bitrate over the last few seconds of packets.
     void CountPacket(const AVPacket* packet) {
         if (packet->duration <= 0) return;
-        double seconds = packet->duration * av_q2d(m_format->streams[m_stream]->time_base);
+        double seconds = packet->duration * av_q2d(m_timeBase);
         if (seconds <= 0) return;
         int kbps = static_cast<int>(packet->size * 8 / seconds / 1000 + 0.5);
         m_window.push_back({packet->size, seconds});
@@ -589,7 +590,7 @@ private:
     // decoder goes (its own thread; the only user of m_format from then on).
     void KeepStream() {
         AVPacket* packet = av_packet_alloc();
-        const AVRational timeBase = m_format->streams[m_stream]->time_base;
+        const AVRational timeBase = m_timeBase;
         while (packet && !m_abort) {
             Arm();
             if (av_read_frame(m_format, packet) < 0) break;
@@ -711,7 +712,7 @@ private:
         if (m_skipUntil >= 0) {
             int64_t pts = frame->best_effort_timestamp;
             if (pts != AV_NOPTS_VALUE) {
-                double start = pts * av_q2d(m_format->streams[m_stream]->time_base) - m_startTime;
+                double start = pts * av_q2d(m_timeBase) - m_startTime;
                 double end = start + static_cast<double>(got) / m_rate;
                 if (end <= m_skipUntil) return;  // wholly before it
                 if (start < m_skipUntil) skip = static_cast<int>((m_skipUntil - start) * m_rate);
@@ -740,6 +741,10 @@ private:
     AVPacket* m_packet = nullptr;
     AVFrame* m_frame = nullptr;
     int m_stream = -1;
+    // The audio stream's time base, kept from Open: in rewind mode the reader
+    // thread demuxes while the decode thread converts, and a demuxer that finds a
+    // new stream (MPEG-TS, HLS) reallocates m_format->streams under it.
+    AVRational m_timeBase{1, 1};
     int m_rate = 0;
     int m_swrChannels = 0, m_swrRate = 0, m_swrFormat = -1, m_swrOutChannels = 2;
     std::vector<float> m_convert;
