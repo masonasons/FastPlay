@@ -5,6 +5,8 @@
 #   ios/build-core.sh                  (the simulator and the device)
 #   ios/build-core.sh iphonesimulator  (one of them)
 #   ios/build-core.sh iphoneos
+#   ios/build-core.sh watchos          (the Apple Watch app in ios/watch: the watch,
+#   ios/build-core.sh watchsimulator    and its simulator; FFmpeg in ffmpeg-watchos/)
 #
 # Needs what a Mac build needs (download-deps.sh), and FFmpeg for iOS in
 # ffmpeg-ios/: ci/ffmpeg/build.sh ios ffmpeg-ios. The libraries come out in
@@ -14,20 +16,24 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 config="${CONFIGURATION:-Release}"
-min="${IPHONEOS_DEPLOYMENT_TARGET:-17.0}"
+ios_min="${IPHONEOS_DEPLOYMENT_TARGET:-17.0}"
+watch_min="${WATCHOS_DEPLOYMENT_TARGET:-27.0}"
 sdks=("${@:-iphonesimulator iphoneos}")
 # shellcheck disable=SC2206
 sdks=(${sdks[*]})
 
 for sdk in "${sdks[@]}"; do
     case "$sdk" in
-        iphoneos) archs="arm64" ;;
-        iphonesimulator) archs="arm64;x86_64" ;;
-        *) echo "usage: $0 [iphonesimulator] [iphoneos]" >&2; exit 2 ;;
+        iphoneos) system=iOS archs="arm64" min="$ios_min" ;;
+        iphonesimulator) system=iOS archs="arm64;x86_64" min="$ios_min" ;;
+        # Series 9 and later: arm64, not the older watches' arm64_32
+        watchos) system=watchOS archs="arm64" min="$watch_min" ;;
+        watchsimulator) system=watchOS archs="arm64" min="$watch_min" ;;
+        *) echo "usage: $0 [iphonesimulator] [iphoneos] [watchos] [watchsimulator]" >&2; exit 2 ;;
     esac
     build="$root/ios/build/core-$sdk"
     cmake -S "$root" -B "$build" \
-        -DCMAKE_SYSTEM_NAME=iOS \
+        -DCMAKE_SYSTEM_NAME="$system" \
         -DCMAKE_OSX_SYSROOT="$sdk" \
         -DCMAKE_OSX_ARCHITECTURES="$archs" \
         -DCMAKE_OSX_DEPLOYMENT_TARGET="$min" \

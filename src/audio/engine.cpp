@@ -30,6 +30,9 @@
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>
+#if TARGET_OS_WATCH
+ma_backend_callbacks FastPlayWatchAudioBackend();  // miniaudio_avaudio.mm
+#endif
 #endif
 
 #include <algorithm>
@@ -399,11 +402,15 @@ ma_context* AcquireContext() {
         ma_backend nullBackend = ma_backend_null;
         const bool test = NullAudioRequested();
         ma_context_config contextConfig = ma_context_config_init();
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_WATCH
         // The iPhone's audio session, for a player: sound with the ring switch
         // off and the screen locked (miniaudio's default is for a phone call)
         contextConfig.coreaudio.sessionCategory =
             g_iosSessionPlayback ? ma_ios_session_category_playback : ma_ios_session_category_none;
+#endif
+#if TARGET_OS_WATCH
+        // No Core Audio units on the watch: AVAudioEngine (miniaudio_avaudio.mm)
+        contextConfig.custom = FastPlayWatchAudioBackend();
 #endif
 #ifdef MA_ENABLE_PULSEAUDIO
         // Named so in the sound server's mixer (PulseAudio, or PipeWire's), not
@@ -1019,7 +1026,7 @@ void CloseDevice(Engine& g) {
 }
 
 void StopIdleDevice(Engine& g) {
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_WATCH
 	// iOS determines Now Playing's state from the audio output. Sending silence
 	// still counts as playing, so pause the device as well as the source.
 	if (g.deviceReady && ma_device_stop(&g.device) == MA_SUCCESS) {
@@ -1073,7 +1080,7 @@ bool OpenDevice(Engine& g, const std::wstring& name, int bufferMs) {
         }
         g.ringReady = true;
     }
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_WATCH
 	// Play() starts it when there is audio to play.
 	return true;
 #else

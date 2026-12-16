@@ -6,7 +6,12 @@
 #include "app_ui.h"
 #include "utils.h"
 
+#include <TargetConditionals.h>
+#if TARGET_OS_WATCH
+#import <WatchKit/WatchKit.h>
+#else
 #import <UIKit/UIKit.h>
+#endif
 
 #include <mutex>
 #include <string>
@@ -39,6 +44,16 @@ static void DoSpeak() {
         text.swap(g_pendingSpeechW);
         interrupt = g_speechInterrupt;
     }
+#if TARGET_OS_WATCH
+    // watchOS has no announcement call outside SwiftUI: the watch app posts it
+    // (AccessibilityNotification.Announcement) when it hears this.
+    if (!WKAccessibilityIsVoiceOverRunning()) return;
+    NSString* message = [NSString stringWithUTF8String:WideToUtf8(text).c_str()];
+    if (message.length == 0) return;
+    [NSNotificationCenter.defaultCenter postNotificationName:@"FPSpeak"
+                                                      object:nil
+                                                    userInfo:@{@"text": message, @"interrupt": @(interrupt)}];
+#else
     if (!UIAccessibilityIsVoiceOverRunning()) return;
     NSString* message = [NSString stringWithUTF8String:WideToUtf8(text).c_str()];
     if (message.length == 0) return;
@@ -50,6 +65,7 @@ static void DoSpeak() {
                     interrupt ? UIAccessibilityPriorityHigh : UIAccessibilityPriorityDefault
             }];
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, announcement);
+#endif
 }
 
 void SpeakW(const wchar_t* text, bool interrupt) {

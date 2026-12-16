@@ -4,7 +4,15 @@
 #import "FPEngine.h"
 
 #import <AVFoundation/AVFoundation.h>
+#include <TargetConditionals.h>
+#if TARGET_OS_WATCH
+// The Apple Watch app (ios/watch) uses this engine too
+#import <WatchKit/WatchKit.h>
+#define FPAppDidBecomeActiveNotification WKApplicationDidBecomeActiveNotification
+#else
 #import <UIKit/UIKit.h>
+#define FPAppDidBecomeActiveNotification UIApplicationDidBecomeActiveNotification
+#endif
 
 #include "accessibility.h"
 #include "app_ui.h"
@@ -273,7 +281,7 @@ NSString* MoveSettingsToThisContainer() {
     // the app does too, so the device is there before anything is pressed.
     audio::SetBeforeDeviceStart([]() { [AVAudioSession.sharedInstance setActive:YES error:nil]; });
     [center addObserver:self selector:@selector(appBecameActive:)
-                   name:UIApplicationDidBecomeActiveNotification object:nil];
+                   name:FPAppDidBecomeActiveNotification object:nil];
 
     // What was playing last time, where it was
     if (g_playlist.empty()) LoadPlaybackState();

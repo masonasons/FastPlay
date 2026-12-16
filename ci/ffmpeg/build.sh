@@ -8,6 +8,7 @@
 #   ci/ffmpeg/build.sh windows <out-dir>   (in MSYS2, with the MSVC tools on PATH)
 #   ci/ffmpeg/build.sh macos <out-dir>     (a universal arm64 + x86_64 build)
 #   ci/ffmpeg/build.sh ios <out-dir>       (iPhone arm64, and the simulator for both Macs)
+#   ci/ffmpeg/build.sh watchos <out-dir>   (Apple Watch arm64, and the Apple silicon simulator)
 #   ci/ffmpeg/build.sh android <out-dir>   (phones' arm64-v8a and the emulator's x86_64;
 #                                           ANDROID_NDK_HOME names the NDK)
 #   ci/ffmpeg/build.sh linux <out-dir>     (the host's architecture, HTTPS through OpenSSL)
@@ -239,6 +240,34 @@ case "$platform" in
                 -output "$out/lib/iphonesimulator/$base"
         done
         ;;
+    watchos)
+        # The Apple Watch (Series 9 and later, whose watchOS code is arm64; not the
+        # older watches' arm64_32), and the simulator on Apple silicon Macs. As the
+        # iPhone: HTTPS through Secure Transport, FTP for servers.
+        # watchOS 27: the App Store takes an arm64-only watch app from 27 on (before
+        # it, arm64_32 as well)
+        watch_min=27.0
+        watch_slice() {
+            local name="$1" sdk="$2" arch="$3" minflag="$4"
+            shift 4
+            build_codec2 "$name" "$work/install-$name" \
+                -DCMAKE_SYSTEM_NAME=watchOS -DCMAKE_OSX_SYSROOT="$sdk" \
+                -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET="$watch_min"
+            build_one "$name" "$work/install-$name" \
+                --enable-cross-compile --target-os=darwin --arch="$arch" \
+                --cc="xcrun -sdk $sdk clang -arch $arch" \
+                --sysroot="$(xcrun --sdk "$sdk" --show-sdk-path)" \
+                --extra-cflags="$minflag" --extra-ldflags="$minflag -arch $arch" \
+                --enable-securetransport --enable-zlib --enable-protocol=ftp \
+                "$@"
+        }
+        watch_slice watchos-arm64 watchos arm64 "-mwatchos-version-min=$watch_min"
+        watch_slice watchsim-arm64 watchsimulator arm64 "-mwatchos-simulator-version-min=$watch_min"
+        cp -r "$work/install-watchos-arm64/include" "$out/include"
+        mkdir -p "$out/lib/watchos" "$out/lib/watchsimulator"
+        cp "$work/install-watchos-arm64/lib"/*.a "$out/lib/watchos/"
+        cp "$work/install-watchsim-arm64/lib"/*.a "$out/lib/watchsimulator/"
+        ;;
     android)
         # Android has no system TLS that C code can use, so HTTPS is mbed TLS,
         # built here with FFmpeg (Apache 2.0, which makes this FFmpeg LGPL v3: hence
@@ -305,7 +334,7 @@ case "$platform" in
         cp "$work/install-linux/lib"/*.a "$out/lib/"
         ;;
     *)
-        echo "usage: $0 windows|macos|ios|android|linux <out-dir>" >&2
+        echo "usage: $0 windows|macos|ios|watchos|android|linux <out-dir>" >&2
         exit 2
         ;;
 esac

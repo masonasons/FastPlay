@@ -66,6 +66,7 @@ build-engine*/
 ci/ffmpeg/work/
 /ffmpeg/
 /ffmpeg-ios/
+/ffmpeg-watchos/
 /ffmpeg-android/
 
 # The iPhone app: the engine built for it, and Xcode's project (made by xcodegen)

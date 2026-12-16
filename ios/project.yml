@@ -1,4 +1,5 @@
-# FastPlay for the iPhone and iPad. The Xcode project is generated from this:
+# FastPlay for the iPhone and iPad, and the Apple Watch app it carries
+# (watch/FastPlayWatch). The Xcode project is generated from this:
 #
 #   ios/build-core.sh        (FastPlay's engine, for the simulator and the device)
 #   cd ios && xcodegen       (writes FastPlay.xcodeproj)
@@ -140,6 +141,8 @@ targets:
               IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET" \
               "$SRCROOT/build-core.sh" "$PLATFORM_NAME"
     dependencies:
+      # The Apple Watch app, in the iPhone app's Watch folder, as the App Store wants
+      - target: FastPlayWatch
       # A dynamic framework: it has to be copied into the app, or the app cannot start
       - package: AMSMB2
         embed: true
@@ -154,3 +157,88 @@ targets:
       - sdk: Security.framework
       - sdk: CoreFoundation.framework
       - sdk: UIKit.framework
+      # Sending files to the watch
+      - sdk: WatchConnectivity.framework
+
+  # FastPlay for the Apple Watch (Series 9 and later: arm64; watchOS 27, from which
+  # the App Store takes a watch app without arm64_32): the same engine and
+  # bridge (FastPlay/Bridge), with windows of SwiftUI, as watchOS has no UIKit.
+  # It plays on its own, without the phone; the phone sends it files.
+  FastPlayWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: watch/FastPlayWatch
+      - path: FastPlay/Bridge/FPEngine.h
+      - path: FastPlay/Bridge/FPEngine.mm
+      - path: FastPlay/Bridge/FPSources.h
+      - path: FastPlay/Bridge/FPSources.mm
+    info:
+      path: watch/FastPlayWatch/Info.plist
+      properties:
+        CFBundleDisplayName: FastPlay
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: me.masonasons.fastplay
+        WKRunsIndependentlyOfCompanionApp: true
+        # Plays on with the wrist down
+        UIBackgroundModes: [audio]
+        # Internet radio is mostly plain http
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "FastPlay Watch App Store CI"
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.masonasons.fastplay.watch
+        PRODUCT_NAME: FastPlay
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: watch/FastPlayWatch/FastPlayWatch-Bridging-Header.h
+        CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+        CLANG_ENABLE_OBJC_ARC: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # Series 9 and later: arm64, not the older watches' arm64_32; and the
+        # engine and FFmpeg are built for Apple silicon simulators only
+        ARCHS[sdk=watchos*]: arm64
+        EXCLUDED_ARCHS[sdk=watchsimulator*]: x86_64
+        # The engine's headers, and its libraries: FastPlay's own (build-core.sh
+        # watchos|watchsimulator) and FFmpeg's (ci/ffmpeg/build.sh watchos ffmpeg-watchos)
+        HEADER_SEARCH_PATHS:
+          - $(SRCROOT)/../include
+          - $(SRCROOT)/../include/fastplay
+          - $(SRCROOT)/../src
+          - $(SRCROOT)/../ffmpeg-watchos/include
+          - $(SRCROOT)/FastPlay/Bridge
+        LIBRARY_SEARCH_PATHS:
+          - $(SRCROOT)/build/lib/$(PLATFORM_NAME)
+          - $(SRCROOT)/../ffmpeg-watchos/lib/$(PLATFORM_NAME)
+        OTHER_LDFLAGS:
+          - -lFastPlayCore
+          - -lavformat
+          - -lavcodec
+          - -lswresample
+          - -lavutil
+          - -lcodec2
+          - -lz
+          - -lc++
+    preBuildScripts:
+      - name: Build FastPlay's engine
+        basedOnDependencyAnalysis: false
+        script: |
+          env -i HOME="$HOME" PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+              WATCHOS_DEPLOYMENT_TARGET="$WATCHOS_DEPLOYMENT_TARGET" \
+              "$SRCROOT/build-core.sh" "$PLATFORM_NAME"
+    dependencies:
+      - sdk: AVFoundation.framework
+      - sdk: MediaPlayer.framework
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: WatchKit.framework
+      - sdk: WatchConnectivity.framework

@@ -1,15 +1,22 @@
 #include "platform.h"
 
+#include <TargetConditionals.h>
+#if TARGET_OS_WATCH
+#import <WatchKit/WatchKit.h>
+#define FP_DEVICE WKInterfaceDevice.currentDevice
+#else
 #import <UIKit/UIKit.h>
+#define FP_DEVICE UIDevice.currentDevice
+#endif
 
 void PlatformStartup() {
     // Nothing to do: everything FastPlay uses is linked into the app.
 }
 
 std::string GetSystemDescription() {
-    // "iOS 17.5; arm64" ("iPadOS" on an iPad)
-    std::string name = UIDevice.currentDevice.systemName.UTF8String ?: "iOS";
-    if (NSString* version = UIDevice.currentDevice.systemVersion) {
+    // "iOS 17.5; arm64" ("iPadOS" on an iPad, "watchOS" on the watch)
+    std::string name = FP_DEVICE.systemName.UTF8String ?: "iOS";
+    if (NSString* version = FP_DEVICE.systemVersion) {
         name += " ";
         name += version.UTF8String;
     }

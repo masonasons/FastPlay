@@ -12,9 +12,11 @@
 # for every push that touches the iPhone app (.github/workflows/ios-testflight.yml),
 # with the key from the repository's secrets.
 #
-# Before the first run on a machine: ./download-deps.sh, and FFmpeg for iOS
-# (ci/ffmpeg/build.sh ios ffmpeg-ios). Signing is by hand, with the team's Apple
-# Distribution certificate and the "FastPlay App Store CI" profile, which must be
+# Before the first run on a machine: ./download-deps.sh, and FFmpeg for iOS and the
+# Apple Watch app it carries
+# (ci/ffmpeg/build.sh ios ffmpeg-ios; ci/ffmpeg/build.sh watchos ffmpeg-watchos).
+# Signing is by hand, with the team's Apple Distribution certificate and the
+# "FastPlay App Store CI" and "FastPlay Watch App Store CI" profiles, which must be
 # in the keychain and installed (GitHub puts them there from the repository's
 # secrets); automatic signing is not used, so no machine ever makes a certificate.
 set -euo pipefail

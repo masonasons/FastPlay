@@ -16,11 +16,18 @@ endif()
 # (include/fastplay_engine), for other apps: cmake/engine_library.cmake.
 option(FASTPLAY_ENGINE_LIBRARY "Build the FastPlay Engine library instead of FastPlay" OFF)
 
-if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+# The Apple Watch is built as the iPhone is (FASTPLAY_IOS), with FASTPLAY_WATCHOS
+# for what differs: its FFmpeg, and the app in ios/watch that links it.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR CMAKE_SYSTEM_NAME STREQUAL "watchOS")
     set(FASTPLAY_IOS ON)
     enable_language(OBJC)  # miniaudio, which talks to the audio session there
 else()
     set(FASTPLAY_IOS OFF)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "watchOS")
+    set(FASTPLAY_WATCHOS ON)
+else()
+    set(FASTPLAY_WATCHOS OFF)
 endif()
 
 # Android: as on the iPhone, FastPlay without its windows, as a static library
@@ -270,7 +277,9 @@ endif()
 # FFmpeg is FastPlay's own audio-only build (ci/ffmpeg), in ffmpeg/: built by CI,
 # fetched for local builds by download-deps. The tempo libraries come from
 # download-deps (deps/); SQLite's amalgamation is src/sqlite3.c.
-if(FASTPLAY_IOS)
+if(FASTPLAY_WATCHOS)
+    set(FASTPLAY_FFMPEG_DIR ${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg-watchos)  # ci/ffmpeg/build.sh watchos ffmpeg-watchos
+elseif(FASTPLAY_IOS)
     set(FASTPLAY_FFMPEG_DIR ${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg-ios)  # ci/ffmpeg/build.sh ios ffmpeg-ios
 elseif(FASTPLAY_ANDROID)
     set(FASTPLAY_FFMPEG_DIR ${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg-android)  # ci/ffmpeg/build.sh android ffmpeg-android
@@ -400,6 +409,11 @@ elseif(FASTPLAY_IOS)
         src/platform/folder_watch_none.cpp
         src/platform/midi_out_none.cpp
     )
+    if(FASTPLAY_WATCHOS)
+        # The watch has no AudioToolbox, so none of miniaudio's Core Audio: its
+        # sound goes out through AVAudioEngine, a miniaudio backend of our own
+        list(APPEND FASTPLAY_SOURCES src/audio/miniaudio_avaudio.mm)
+    endif()
 elseif(FASTPLAY_ANDROID)
     # The same, and the rest (HTTP, paths, speech, startup) is the app's JNI
     # library's, in android/app/src/main/cpp
@@ -465,6 +479,11 @@ if(FASTPLAY_IOS)
     set_source_files_properties(src/audio/miniaudio.c PROPERTIES LANGUAGE OBJC)
     set_source_files_properties(src/platform/http_ios.mm src/platform/paths_ios.mm src/platform/speech_ios.mm
         src/platform/startup_ios.mm src/platform/now_playing_apple.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    if(FASTPLAY_WATCHOS)
+        set_source_files_properties(src/audio/miniaudio_avaudio.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+        target_compile_definitions(FastPlay PRIVATE
+            MA_ENABLE_ONLY_SPECIFIC_BACKENDS MA_ENABLE_CUSTOM MA_ENABLE_NULL)
+    endif()
 elseif(FASTPLAY_ANDROID)
     add_library(FastPlay STATIC ${FASTPLAY_SOURCES})
     set_target_properties(FastPlay PROPERTIES OUTPUT_NAME FastPlayCore)

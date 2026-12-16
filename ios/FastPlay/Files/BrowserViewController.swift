@@ -478,6 +478,9 @@ final class BrowserViewController: FastPlayTableViewController, UIDocumentPicker
         if source.isLocal || !entry.isFolder {
             list.append(("Share", "square.and.arrow.up", false, { [weak self] in self?.share([entry], row: row) }))
         }
+        if source.isLocal, WatchSync.shared.canSend {
+            list.append(("Send to Apple Watch", "applewatch", false, { [weak self] in self?.sendToWatch([entry]) }))
+        }
         if entry.isFolder {
             let isFavorite = FavoritesStore.find(source: source, path: entry.path) != nil
             list.append((isFavorite ? "Remove from Favorites" : "Add to Favorites", isFavorite ? "star.slash" : "star",
@@ -664,6 +667,9 @@ final class BrowserViewController: FastPlayTableViewController, UIDocumentPicker
         if source.isLocal || selectedEntries.contains(where: { !$0.isFolder }) {
             items.append(button("Share", #selector(shareSelected)))
         }
+        if source.isLocal, WatchSync.shared.canSend {
+            items.append(button("Send to Watch", #selector(sendSelectedToWatch)))
+        }
         if source.canWrite { items.append(button("Delete", #selector(deleteSelected))) }
         items.append(.flexibleSpace())
         let all = UIBarButtonItem(title: count == entries.count && count > 0 ? "Deselect All" : "Select All",
@@ -677,6 +683,7 @@ final class BrowserViewController: FastPlayTableViewController, UIDocumentPicker
     @objc private func cutSelected() { putOnClipboard(selectedEntries, cut: true) }
     @objc private func copySelected() { putOnClipboard(selectedEntries, cut: false) }
     @objc private func shareSelected() { share(selectedEntries, row: nil) }
+    @objc private func sendSelectedToWatch() { sendToWatch(selectedEntries) }
     @objc private func deleteSelected() { confirmDelete(selectedEntries) }
 
     // MARK: Clipboard and pasting
@@ -845,6 +852,17 @@ final class BrowserViewController: FastPlayTableViewController, UIDocumentPicker
         }
         progress.addAction(UIAlertAction(title: "Stop", style: .cancel) { _ in task.cancel() })
         showSoon(progress, state)
+    }
+
+    /// Files and folders of this device, to FastPlay on the Apple Watch. They go in
+    /// the background; only a failure is told of (WatchSync.onError).
+    private func sendToWatch(_ list: [FileEntry]) {
+        let count = WatchSync.shared.send(list.map { URL(fileURLWithPath: $0.path) })
+        if count == 0 {
+            tell("Send to Apple Watch", "There is nothing here FastPlay can play.")
+        } else {
+            announce(count == 1 ? "Sending 1 file to the watch" : "Sending \(count) files to the watch")
+        }
     }
 
     /// The share sheet for files (and, on this device, folders). From elsewhere, they

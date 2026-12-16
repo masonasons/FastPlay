@@ -8,7 +8,9 @@ name: iOS TestFlight
 # API key's id and its issuer) and ASC_KEY_P8_B64 (the key's .p8 file, base64) for
 # the upload; BUILD_CERT_P12_B64 and BUILD_CERT_PASSWORD (the team's Apple
 # Distribution certificate with its key, as a .p12, base64, and its password) and
-# PP_APP_B64 (the "FastPlay App Store CI" provisioning profile, base64) for signing.
+# PP_APP_B64 and PP_WATCH_B64 (the "FastPlay App Store CI" and "FastPlay Watch App
+# Store CI" provisioning profiles, base64: the iPhone app's and the Apple Watch
+# app's within it) for signing.
 # The same certificate FastSMRW's builds are signed with.
 
 on:
@@ -69,13 +71,27 @@ jobs:
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: JOBS="$(sysctl -n hw.ncpu)" bash ci/ffmpeg/build.sh ios ffmpeg-ios
 
+      # And for the Apple Watch app the iPhone app carries
+      - name: Cache FFmpeg for the watch
+        id: ffmpeg-watch-cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-watchos
+          key: ffmpeg-watchos-${{ hashFiles('ci/ffmpeg/**') }}
+
+      - name: Build FFmpeg for the watch
+        if: steps.ffmpeg-watch-cache.outputs.cache-hit != 'true'
+        run: JOBS="$(sysctl -n hw.ncpu)" bash ci/ffmpeg/build.sh watchos ffmpeg-watchos
+
       # The engine's own build, and the libraries CMake fetches for it, kept
       # between runs. By Xcode: CMake's cache names the compiler by its path, which
       # is gone on another Xcode's image.
       - name: Cache the engine build
         uses: actions/cache@v4
         with:
-          path: ios/build/core-iphoneos
+          path: |
+            ios/build/core-iphoneos
+            ios/build/core-watchos
           key: ios-core-xcode-27-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: ios-core-xcode-27-
 
@@ -86,6 +102,7 @@ jobs:
           BUILD_CERT_P12_B64: ${{ secrets.BUILD_CERT_P12_B64 }}
           BUILD_CERT_PASSWORD: ${{ secrets.BUILD_CERT_PASSWORD }}
           PP_APP_B64: ${{ secrets.PP_APP_B64 }}
+          PP_WATCH_B64: ${{ secrets.PP_WATCH_B64 }}
         run: |
           KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
           KCPASS="$(openssl rand -base64 24)"
@@ -101,11 +118,12 @@ jobs:
           # codesign may use the key without asking
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KCPASS" "$KEYCHAIN"
           rm -f "$RUNNER_TEMP/dist.p12"
-          # The profile, in both places Xcode looks
+          # The profiles (the iPhone app's and the watch app's), in both places Xcode looks
           for DIR in "$HOME/Library/MobileDevice/Provisioning Profiles" \
                      "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
             mkdir -p "$DIR"
             echo "$PP_APP_B64" | base64 -d > "$DIR/fastplay-app.mobileprovision"
+            echo "$PP_WATCH_B64" | base64 -d > "$DIR/fastplay-watch.mobileprovision"
           done
 
       - name: Install the App Store Connect key
@@ -128,4 +146,6 @@ jobs:
           rm -rf ~/.appstoreconnect
           rm -f ~/Library/MobileDevice/Provisioning\ Profiles/fastplay-app.mobileprovision
           rm -f ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/fastplay-app.mobileprovision
+          rm -f ~/Library/MobileDevice/Provisioning\ Profiles/fastplay-watch.mobileprovision
+          rm -f ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/fastplay-watch.mobileprovision
           security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true

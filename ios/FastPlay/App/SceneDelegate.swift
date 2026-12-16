@@ -59,6 +59,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 for folder in AutoSyncStore.all { NSLog("FPAutoSync: %@: %@", folder.name, folder.lastOutcome ?? "-") }
             }
         }
+        // "-FPSendToWatch <file or folder in FastPlay's files>": as Send to Apple Watch
+        // does, once the watch session is up
+        if let index = arguments.firstIndex(of: "-FPSendToWatch"), index + 1 < arguments.count {
+            let path = (FPEngine.shared.documentsPath as NSString).appendingPathComponent(arguments[index + 1])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+                NSLog("FPSendToWatch: can send %d (%@)", WatchSync.shared.canSend, WatchSync.shared.stateDescription)
+                let count = WatchSync.shared.send([URL(fileURLWithPath: path)], ignoringInstalled: true)
+                NSLog("FPSendToWatch: sending %d files, %d pending", count, WatchSync.shared.pendingCount)
+            }
+        }
         // "-FPAddress <address>": as Open Address plays it (a playlist's entries as tracks)
         if let index = arguments.firstIndex(of: "-FPAddress"), index + 1 < arguments.count {
             Task { @MainActor in

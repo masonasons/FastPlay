@@ -10,6 +10,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // Before the engine reopens what was playing, which may be a server's file
         LoopbackServer.shared.startForRestore()
         engineStarted = FPEngine.shared.start()
+        // Sending files to the watch; a file that fails is told of, wherever the app is
+        WatchSync.shared.onError = { message in
+            UIAccessibility.post(notification: .announcement, argument: message)
+        }
+        WatchSync.shared.start()
         return true
     }
 
