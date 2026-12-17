@@ -21,6 +21,7 @@
 #include "database.h"
 #include "effects.h"
 #include "globals.h"
+#include "ini.h"
 #include "paths.h"
 #include "platform.h"
 #include "player.h"
@@ -59,8 +60,19 @@ NSString* const kRemoteSeekControlsKey = @"RemoteSeekControls";
 
 // The audio session as a player's, mixing with other apps' sound or taking over
 // from it. (miniaudio made it a playback session when the engine started.)
+#if TARGET_OS_WATCH
+}  // namespace
+// miniaudio_avaudio.mm: the watch's long-form audio session
+void FastPlayWatchSetUpAudioSession(AVAudioSessionCategoryOptions options);
+namespace {
+#endif
+
 void ApplyAudioSessionOptions() {
     const bool mix = [NSUserDefaults.standardUserDefaults boolForKey:kMixWithOthersKey];
+#if TARGET_OS_WATCH
+    FastPlayWatchSetUpAudioSession(mix ? AVAudioSessionCategoryOptionMixWithOthers : 0);
+    return;
+#endif
     [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback
                                    withOptions:mix ? AVAudioSessionCategoryOptionMixWithOthers : 0
                                          error:nil];
@@ -279,12 +291,32 @@ NSString* MoveSettingsToThisContainer() {
     // Another app taking the sound stops the output device, and nothing starts
     // it again: Play does, with the session made active first. Coming back to
     // the app does too, so the device is there before anything is pressed.
+#if !TARGET_OS_WATCH  // (the watch's output activates the session itself, asynchronously)
     audio::SetBeforeDeviceStart([]() { [AVAudioSession.sharedInstance setActive:YES error:nil]; });
+#endif
     [center addObserver:self selector:@selector(appBecameActive:)
                    name:FPAppDidBecomeActiveNotification object:nil];
 
     // What was playing last time, where it was
+#if TARGET_OS_WATCH
+    // On the watch, only a file of its own: a stream would open the network before
+    // the audio session is active, which watchOS does not allow (it hangs), and
+    // activating it here would ask where to play before anything was chosen.
+    // What LoadPlaybackState (settings.cpp) would open: the playlist's current
+    // track, or the last file
+    wchar_t last[2048] = {0};
+    const wchar_t* ini = g_configPath.c_str();
+    if (IniGetInt(L"State", L"TrackCount", 0, ini) > 0) {
+        wchar_t key[32];
+        swprintf(key, 32, L"Track%d", IniGetInt(L"State", L"CurrentTrack", 0, ini));
+        IniGetString(L"Playlist", key, L"", last, 2048, ini);
+    } else {
+        IniGetString(L"State", L"LastFile", L"", last, 2048, ini);
+    }
+    if (g_playlist.empty() && last[0] == L'/') LoadPlaybackState();
+#else
     if (g_playlist.empty()) LoadPlaybackState();
+#endif
     PostStateChange();
     return YES;
 }

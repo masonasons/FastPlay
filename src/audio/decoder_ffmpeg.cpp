@@ -14,6 +14,7 @@
 #include "audio.h"
 #include "audio_internal.h"
 #include "http_cache.h"
+#include "url_stream.h"
 #include "http.h"
 #include "utils.h"
 
@@ -149,7 +150,11 @@ public:
         avcodec_free_context(&m_codec);
         avformat_close_input(&m_format);  // not the reader, which was opened here (or is the cache's own)
         m_cache.reset();
+#ifdef FASTPLAY_URLSESSION_IO
+        if (m_io) UrlStreamClose(&m_io);
+#else
         if (m_io) avio_closep(&m_io);
+#endif
     }
 
     bool Open(const std::wstring& pathOrUrl, std::wstring& error) {
@@ -173,6 +178,12 @@ public:
             av_dict_set(&options, "reconnect_on_network_error", "1", 0);
             av_dict_set(&options, "reconnect_delay_max", "10", 0);
             av_dict_set(&options, "rw_timeout", std::to_string(kNetworkTimeoutSeconds * 1000000LL).c_str(), 0);
+#ifdef FASTPLAY_URLSESSION_IO
+            // HLS reusing a segment's connection for the next asks it for FFmpeg's
+            // own HTTP, which the watch's reader is not (it asserts): a new one each
+            av_dict_set(&options, "http_persistent", "0", 0);
+            av_dict_set(&options, "http_multiple", "0", 0);
+#endif
         }
         Arm();
         if (network) {
@@ -186,7 +197,16 @@ public:
             // one for each track) and go on reading the connection itself, while the
             // copy's download thread was using it too: two threads on one connection,
             // which crashed wherever it happened to give way.
+#ifdef FASTPLAY_URLSESSION_IO
+            // The watch: through URLSession, its own connections not being allowed;
+            // and what the demuxer opens by itself (HLS segments) the same way
+            m_format->io_open = UrlStreamIoOpen;
+            m_format->io_close2 = UrlStreamIoClose;
+            const int opened = UrlStreamOpen(&m_io, url.c_str(), &m_format->interrupt_callback, UserAgent(),
+                                             kNetworkTimeoutSeconds, true);
+#else
             const int opened = avio_open2(&m_io, url.c_str(), AVIO_FLAG_READ, &m_format->interrupt_callback, &options);
+#endif
             if (opened < 0) {
                 av_dict_free(&options);
                 avformat_free_context(m_format);
@@ -457,6 +477,14 @@ private:
         };
         add(m_format->metadata);
         add(m_format->streams[m_stream]->metadata);
+#ifdef FASTPLAY_URLSESSION_IO
+        // The watch's reader has the Shoutcast/Icecast headers FFmpeg's HTTP would
+        // have put in the metadata
+        for (const char* key : {"icy-name", "icy-genre", "icy-br", "icy-url", "icy-description"}) {
+            std::string value = UrlStreamHeader(m_io, key);
+            if (!value.empty() && m_tags.find(Upper(key)) == m_tags.end()) m_tags[Upper(key)] = value;
+        }
+#endif
         for (unsigned i = 0; i < m_format->nb_chapters; i++) {
             const AVChapter* c = m_format->chapters[i];
             Chapter chapter;
@@ -489,10 +517,14 @@ private:
 
     void PollIcyLocked() {
         if (!m_format || !m_format->pb) return;
+#ifdef FASTPLAY_URLSESSION_IO
+        std::string meta = UrlStreamIcyPacket(m_io);  // the watch's reader takes them out
+#else
         uint8_t* packet = nullptr;
         if (av_opt_get(m_format, "icy_metadata_packet", AV_OPT_SEARCH_CHILDREN, &packet) < 0 || !packet) return;
         std::string meta = reinterpret_cast<char*>(packet);
         av_free(packet);
+#endif
         if (meta.empty() || meta == m_lastIcyPacket) return;
         m_lastIcyPacket = meta;
         std::string title = IcyField(meta, "StreamTitle");

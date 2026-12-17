@@ -22,6 +22,10 @@
 @interface FPAVOutput : NSObject
 @property(nonatomic, strong) AVAudioEngine* engine;
 @property(nonatomic, strong) AVAudioSourceNode* source;
+// Started and not stopped since: the engine starts once the session is active,
+// which can come after a stop
+@property(atomic) BOOL wanted;
+@property(nonatomic, strong) id configurationObserver;
 @end
 
 @implementation FPAVOutput
@@ -44,16 +48,29 @@ FPAVOutput* OutputFor(ma_device* device) {
 // this are filled in parts)
 constexpr ma_uint32 kChunkFrames = 1024;
 
+}  // namespace
+
+// The watch's session for a player: long-form audio, which is what the watch lets
+// play through its speaker or headphones (and on with the wrist down). Also the
+// engine's (FPEngine.mm) when it sets the session's options.
+void FastPlayWatchSetUpAudioSession(AVAudioSessionCategoryOptions options) {
+    NSError* error = nil;
+    if (![AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback
+                                               mode:AVAudioSessionModeDefault
+                                 routeSharingPolicy:AVAudioSessionRouteSharingPolicyLongFormAudio
+                                            options:options
+                                              error:&error]) {
+        NSLog(@"FastPlay: the audio session was not set up: %@", error);
+    }
+}
+
+namespace {
+
 ma_result ContextInit(ma_context*, const ma_context_config* config, ma_backend_callbacks*) {
-    @autoreleasepool {
-        AVAudioSession* session = AVAudioSession.sharedInstance;
-        if (config->coreaudio.sessionCategory != ma_ios_session_category_none) {
-            // A player's session, as on the iPhone (ma_ios_session_category_playback)
-            [session setCategory:AVAudioSessionCategoryPlayback
-                     withOptions:config->coreaudio.sessionCategoryOptions
-                           error:nil];
-        }
-        if (!config->coreaudio.noAudioSessionActivate) [session setActive:YES error:nil];
+    // Not activated here: on the watch that is asynchronous (DeviceStart), and may
+    // ask which output to use
+    if (config->coreaudio.sessionCategory != ma_ios_session_category_none) {
+        FastPlayWatchSetUpAudioSession(config->coreaudio.sessionCategoryOptions);
     }
     return MA_SUCCESS;
 }
@@ -85,6 +102,8 @@ ma_result GetDeviceInfo(ma_context*, ma_device_type type, const ma_device_id*, m
     FillInfo(info);
     return MA_SUCCESS;
 }
+
+void StartEngine(FPAVOutput* output);
 
 ma_result DeviceInit(ma_device* device, const ma_device_config* config, ma_device_descriptor* playback,
                      ma_device_descriptor*) {
@@ -124,6 +143,16 @@ ma_result DeviceInit(ma_device* device, const ma_device_config* config, ma_devic
         [output.engine attachNode:output.source];
         [output.engine connect:output.source to:output.engine.mainMixerNode format:format];
         [output.engine prepare];
+        // The route chosen (the speaker, headphones) or changed stops the engine:
+        // started again if it should be playing
+        __weak FPAVOutput* weakOutput = output;
+        output.configurationObserver = [NSNotificationCenter.defaultCenter
+            addObserverForName:AVAudioEngineConfigurationChangeNotification
+                        object:output.engine
+                         queue:nil
+                    usingBlock:^(NSNotification*) {
+                        if (FPAVOutput* strong = weakOutput) StartEngine(strong);
+                    }];
 
         playback->format = ma_format_f32;
         playback->channels = channels;
@@ -148,24 +177,45 @@ ma_result DeviceUninit(ma_device* device) {
         output = it->second;
         g_outputs.erase(it);
     }
+    output.wanted = NO;
+    if (output.configurationObserver) [NSNotificationCenter.defaultCenter removeObserver:output.configurationObserver];
     [output.engine stop];
     return MA_SUCCESS;
 }
 
-ma_result DeviceStart(ma_device* device) {
-    FPAVOutput* output = OutputFor(device);
-    if (!output) return MA_INVALID_OPERATION;
+void StartEngine(FPAVOutput* output) {
+    if (!output.wanted || output.engine.isRunning) return;
     NSError* error = nil;
     if (![output.engine startAndReturnError:&error]) {
         NSLog(@"FastPlay: the audio engine did not start: %@", error);
-        return MA_FAILED_TO_START_BACKEND_DEVICE;
     }
+}
+
+// The session is activated first, asynchronously as the watch wants it: the first
+// time, the watch may ask where to play (its speaker, or headphones), and it can
+// fail (no output, or the question cancelled). The engine starts once it is
+// active; miniaudio is told it started, as the sound comes once it can.
+ma_result DeviceStart(ma_device* device) {
+    FPAVOutput* output = OutputFor(device);
+    if (!output) return MA_INVALID_OPERATION;
+    output.wanted = YES;
+    if (output.engine.isRunning) return MA_SUCCESS;
+    [AVAudioSession.sharedInstance activateWithOptions:AVAudioSessionActivationOptionNone
+                                     completionHandler:^(BOOL activated, NSError* error) {
+        if (!activated) {
+            NSLog(@"FastPlay: the audio session was not activated: %@", error);
+            return;
+        }
+        StartEngine(output);
+    }];
     return MA_SUCCESS;
 }
 
 ma_result DeviceStop(ma_device* device) {
     FPAVOutput* output = OutputFor(device);
-    if (output) [output.engine pause];
+    if (!output) return MA_SUCCESS;
+    output.wanted = NO;
+    [output.engine pause];
     return MA_SUCCESS;
 }
 

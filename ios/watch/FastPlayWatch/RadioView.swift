@@ -18,17 +18,13 @@ struct RadioView: View {
                 }
                 ForEach(favorites, id: \.identifier) { station in
                     PlayButton(title: station.name) {
-                        FPEngine.shared.playURL(station.url, name: station.name)
+                        WatchAudio.play { FPEngine.shared.playURL(station.url, name: station.name) }
                     }
                     .swipeActions {
                         Button("Remove", role: .destructive) {
                             FPEngine.shared.removeRadioFavorite(station.identifier)
                             reload()
                         }
-                    }
-                    .accessibilityAction(named: "Remove") {
-                        FPEngine.shared.removeRadioFavorite(station.identifier)
-                        reload()
                     }
                 }
             }
@@ -81,7 +77,6 @@ struct RadioSearchView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .swipeActions { Button("Save") { save(result) }.tint(.green) }
-                .accessibilityAction(named: "Save") { save(result) }
             }
         }
         .navigationTitle("Search")
@@ -102,12 +97,14 @@ struct RadioSearchView: View {
     }
 
     private func play(_ result: FPRadioResult) {
+        NSLog("FastPlay: resolving %@", result.name)
         FPEngine.shared.resolveRadioResult(result) { url in
+            NSLog("FastPlay: %@ resolved to %@", result.name, url ?? "nothing")
             guard let url else {
                 message = "This station's address could not be found."
                 return
             }
-            FPEngine.shared.playURL(url, name: result.name)
+            WatchAudio.play { FPEngine.shared.playURL(url, name: result.name) }
         }
     }
 

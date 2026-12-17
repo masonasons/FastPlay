@@ -1,6 +1,7 @@
 // A file played over HTTP, read through a local copy: see http_cache.h.
 
 #include "http_cache.h"
+#include "url_stream.h"
 #include "paths.h"
 #include "utils.h"
 
@@ -90,7 +91,11 @@ HttpCache::~HttpCache() {
         av_freep(&m_io->buffer);
         avio_context_free(&m_io);
     }
+#ifdef FASTPLAY_URLSESSION_IO
+    if (m_source) UrlStreamClose(&m_source);  // the watch's own reader, or FFmpeg's
+#else
     if (m_source) avio_closep(&m_source);
+#endif
     if (m_file) fclose(m_file);
     std::error_code ec;
     if (!m_path.empty()) std::filesystem::remove(std::filesystem::path(m_path), ec);

@@ -20,7 +20,7 @@ struct FilesView: View {
             }
             if !files.isEmpty && folder != WatchFiles.shared.root {
                 Button {
-                    FPEngine.shared.playFolder(folder.path)
+                    WatchAudio.play { FPEngine.shared.playFolder(folder.path) }
                 } label: {
                     Label("Play All", systemImage: "play.fill")
                 }
@@ -32,16 +32,14 @@ struct FilesView: View {
                     Label(item.lastPathComponent, systemImage: "folder")
                 }
                 .swipeActions { Button("Delete", role: .destructive) { toDelete = item } }
-                .accessibilityAction(named: "Delete") { toDelete = item }
             }
             ForEach(files, id: \.self) { item in
                 Button {
-                    FPEngine.shared.playFile(item.path)
+                    WatchAudio.play { FPEngine.shared.playFile(item.path) }
                 } label: {
                     Text(item.deletingPathExtension().lastPathComponent)
                 }
                 .swipeActions { Button("Delete", role: .destructive) { toDelete = item } }
-                .accessibilityAction(named: "Delete") { toDelete = item }
             }
         }
         .navigationTitle(title)

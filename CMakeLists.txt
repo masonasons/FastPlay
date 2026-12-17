@@ -412,7 +412,9 @@ elseif(FASTPLAY_IOS)
     if(FASTPLAY_WATCHOS)
         # The watch has no AudioToolbox, so none of miniaudio's Core Audio: its
         # sound goes out through AVAudioEngine, a miniaudio backend of our own
-        list(APPEND FASTPLAY_SOURCES src/audio/miniaudio_avaudio.mm)
+        # And no connections of its own, only URLSession's: FFmpeg reads streams
+        # through it (url_stream.h)
+        list(APPEND FASTPLAY_SOURCES src/audio/miniaudio_avaudio.mm src/platform/url_stream_apple.mm)
     endif()
 elseif(FASTPLAY_ANDROID)
     # The same, and the rest (HTTP, paths, speech, startup) is the app's JNI
@@ -480,9 +482,10 @@ if(FASTPLAY_IOS)
     set_source_files_properties(src/platform/http_ios.mm src/platform/paths_ios.mm src/platform/speech_ios.mm
         src/platform/startup_ios.mm src/platform/now_playing_apple.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
     if(FASTPLAY_WATCHOS)
-        set_source_files_properties(src/audio/miniaudio_avaudio.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+        set_source_files_properties(src/audio/miniaudio_avaudio.mm src/platform/url_stream_apple.mm
+            PROPERTIES COMPILE_OPTIONS -fobjc-arc)
         target_compile_definitions(FastPlay PRIVATE
-            MA_ENABLE_ONLY_SPECIFIC_BACKENDS MA_ENABLE_CUSTOM MA_ENABLE_NULL)
+            MA_ENABLE_ONLY_SPECIFIC_BACKENDS MA_ENABLE_CUSTOM MA_ENABLE_NULL FASTPLAY_URLSESSION_IO)
     endif()
 elseif(FASTPLAY_ANDROID)
     add_library(FastPlay STATIC ${FASTPLAY_SOURCES})
