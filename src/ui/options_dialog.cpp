@@ -150,6 +150,7 @@ private:
     wxCheckBox* m_multiInstance = nullptr;
     wxCheckBox* m_registerFileTypes = nullptr;
     wxTextCtrl* m_rewindOnPause = nullptr;
+    wxCheckBox* m_pauseResumes = nullptr;
     wxChoice* m_volumeStep = nullptr;
     wxChoice* m_replayGainMode = nullptr;
     wxTextCtrl* m_replayGainPreamp = nullptr;
@@ -190,6 +191,7 @@ private:
     wxTextCtrl* m_tapeStopMs = nullptr;
     wxCheckBox* m_tapeStartOnPlay = nullptr;
     wxTextCtrl* m_tapeStartMs = nullptr;
+    wxCheckBox* m_playPauseResumesTape = nullptr;
 
     // Global Hotkeys
     wxCheckBox* m_hotkeyEnabled = nullptr;
@@ -425,6 +427,7 @@ void OptionsDialog::BuildPlaybackPage(wxNotebook* book) {
     m_rewindOnPause = AddEdit(page, AddRow(sizer), "Re&wind on pause (ms):",
                               wxString::Format("%u", static_cast<unsigned>(g_rewindOnPauseMs)), 60);
     SetDigitsOnly(m_rewindOnPause);
+    m_pauseResumes = AddCheck(page, sizer, "&Pause (C) also resumes, like Play/Pause (except when stopped)", g_pauseResumes);
 
     // Populate volume step combo box
     {
@@ -629,6 +632,8 @@ void OptionsDialog::BuildSeekingPage(wxNotebook* book) {
     m_tapeStartOnPlay = AddCheck(page, sizer, "Tape start when playing or &resuming (speeds up from a standstill)",
                                  g_tapeStartOnPlay);
     m_tapeStartMs = milliseconds("Tape start le&ngth:", g_tapeStartMs);
+    m_playPauseResumesTape = AddCheck(page, sizer, "Play/Pause (Space) during a tape stop starts the tape &back up",
+                                      g_playPauseResumesTape);
 
     page->SetSizer(new wxBoxSizer(wxVERTICAL));
     page->GetSizer()->Add(sizer, 1, wxEXPAND | wxALL, 10);
@@ -1152,6 +1157,7 @@ void OptionsDialog::OnOK(wxCommandEvent&) {
         g_rewindOnPauseMs = static_cast<int>(rewind);
         if (g_rewindOnPauseMs < 0) g_rewindOnPauseMs = 0;
     }
+    g_pauseResumes = m_pauseResumes->GetValue();
 
     // Get download settings
     g_downloadPath = WS(m_downloadPath->GetValue());
@@ -1233,6 +1239,7 @@ void OptionsDialog::OnOK(wxCommandEvent&) {
         milliseconds(m_tapeStopMs, g_tapeStopMs);
         g_tapeStartOnPlay = m_tapeStartOnPlay->GetValue();
         milliseconds(m_tapeStartMs, g_tapeStartMs);
+        g_playPauseResumesTape = m_playPauseResumesTape->GetValue();
     }
 
     // Validate current seek index - ensure it points to an enabled amount

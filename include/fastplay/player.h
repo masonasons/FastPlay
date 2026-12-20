@@ -22,6 +22,8 @@ bool IsPlaying();
 void PlayPause();
 void Play();
 void Pause();
+// The Pause command (C): Pause(), or with the option on, Play/Pause except when stopped
+void PauseCommand();
 void Stop();
 void FreeCurrentStream();
 

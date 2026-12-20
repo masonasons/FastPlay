@@ -152,6 +152,7 @@ enum SettingsPages {
                                number("Tape Stop Length", "tapeStopMs", unit: "ms", 50...5000),
                                toggle("Tape Start When Playing", "tapeStartOnPlay"),
                                number("Tape Start Length", "tapeStartMs", unit: "ms", 50...5000),
+                               toggle("Play/Pause During a Tape Stop Resumes", "playPauseResumesTape"),
                            ]),
         ] },
         SettingsPage(title: "Effects", detail: "Which effects are on", symbol: "slider.horizontal.3") { _ in [
