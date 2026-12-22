@@ -176,7 +176,16 @@ jobs:
           path: FastPlay-macOS.zip
 
   build-linux:
-    runs-on: ubuntu-22.04
+    strategy:
+      # One architecture failing should not cancel the other's build.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
@@ -191,7 +200,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ffmpeg
-          key: ffmpeg-linux-x64-ubuntu-22.04-${{ hashFiles('ci/ffmpeg/**') }}
+          key: ffmpeg-linux-${{ matrix.arch }}-ubuntu-22.04-${{ hashFiles('ci/ffmpeg/**') }}
 
       # As on Windows and macOS: CMake fetches and builds wxWidgets and the other
       # dependencies into build-linux/ on the first build; keep that between runs
@@ -200,21 +209,21 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build-linux
-          key: cmake-deps-linux-x64-ubuntu-22.04-${{ hashFiles('CMakeLists.txt') }}
+          key: cmake-deps-linux-${{ matrix.arch }}-ubuntu-22.04-${{ hashFiles('CMakeLists.txt') }}
           # A change to CMakeLists.txt starts from the last build, not from nothing
-          restore-keys: cmake-deps-linux-x64-ubuntu-22.04-
+          restore-keys: cmake-deps-linux-${{ matrix.arch }}-ubuntu-22.04-
 
       - name: Build FastPlay
         run: |
           bash build-linux.sh
-          tar -czf FastPlay-linux-x64.tar.gz -C build-linux FastPlay
+          tar -czf FastPlay-linux-${{ matrix.arch }}.tar.gz -C build-linux FastPlay
 
       - name: Upload Linux executable
         uses: actions/upload-artifact@v4
         with:
-          name: linux-x64
+          name: linux-${{ matrix.arch }}
           # Tar preserves the executable permission when downloaded.
-          path: FastPlay-linux-x64.tar.gz
+          path: FastPlay-linux-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
 
   release:
@@ -245,10 +254,11 @@ jobs:
           name: macos-app
           path: artifacts/
 
-      - name: Download Linux tarball
+      - name: Download Linux tarballs
         uses: actions/download-artifact@v4
         with:
-          name: linux-x64
+          pattern: linux-*
+          merge-multiple: true
           path: artifacts/
 
       - name: List artifacts
@@ -288,6 +298,7 @@ jobs:
             - **Windows Portable:** FastPlay.zip (no installation required)
             - **macOS:** FastPlay-macOS.zip (macOS 11 or later, Apple silicon and Intel)
             - **Linux (x86-64):** FastPlay-linux-x64.tar.gz
+            - **Linux (ARM64):** FastPlay-linux-arm64.tar.gz
             - **Android:** FastPlay.apk (Android 8 or later)
 
             ## macOS installation
