@@ -13,7 +13,8 @@
 #include <string>
 
 // Run a main window command (an IDM_* id), as if chosen from the menu or a hotkey.
-// `param` is passed to commands that take one (IDM_PLAY_NEXT: 1 = load without playing).
+// `param` is passed to commands that take one (IDM_PLAY_NEXT: 1 = load without playing;
+// IDM_PLAY_PAUSE: 1 = only ever pause).
 void PostCommand(int commandId, int param = 0);
 
 // Run `fn` on the UI thread, after the current event has been handled. Once

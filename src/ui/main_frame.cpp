@@ -797,7 +797,10 @@ void MainFrame::RunCommand(int id, int param) {
         case IDM_VIEW_SONG_HISTORY: ShowSongHistoryDialog(); break;
         case IDM_PLAY_PLAYPAUSE: PlayPause(); break;
         case IDM_PLAY_PLAY: Play(); break;
-        case IDM_PLAY_PAUSE: Pause(); break;
+        case IDM_PLAY_PAUSE:
+            // param 1 means pause and nothing else (the system's media controls)
+            param == 1 ? Pause() : PauseCommand();
+            break;
         case IDM_PLAY_STOP: Stop(); break;
         case IDM_PLAY_PREV: PrevTrack(); break;
         case IDM_PLAY_NEXT:
@@ -1148,7 +1151,8 @@ void MainFrame::RegisterGlobalHotkeys() {
     m_hotkeysRegistered = true;
 #elif defined(__WXOSX__) || defined(__WXGTK__)
     // The media keys arrive through the system's Now Playing controls (MPRIS).
-    StartMediaKeys([](int commandId) { PostCommand(commandId); },
+    // (The system has a pause of its own beside play/pause: it never starts playing)
+    StartMediaKeys([](int commandId) { PostCommand(commandId, commandId == IDM_PLAY_PAUSE ? 1 : 0); },
                    [](int direction, bool pressed) {
                        if (MainFrame* frame = GetMainFrame()) frame->MediaSeek(direction, pressed);
                    });

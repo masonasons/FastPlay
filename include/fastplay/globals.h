@@ -62,6 +62,7 @@ extern bool g_isBusy;
 extern int g_selectedDevice;
 extern std::wstring g_selectedDeviceName;  // Device name for persistent storage
 extern int g_rewindOnPauseMs;
+extern bool g_pauseResumes;                // Pause (C) while paused plays on, as Play/Pause does (default false)
 extern bool g_allowAmplify;
 extern bool g_rememberState;
 extern int g_rememberPosMinutes;
@@ -110,6 +111,7 @@ extern bool g_tapeStopOnStop;    // ...and stopping
 extern int g_tapeStopMs;
 extern bool g_tapeStartOnPlay;   // in tape seeking, playing speeds the tape up from a standstill
 extern int g_tapeStartMs;
+extern bool g_playPauseResumesTape;  // Play/Pause during a tape stop calls it off, as Play does (off: pauses or stops at once)
 const int kScrubTimeMinMs = 50;
 const int kScrubTimeMaxMs = 5000;
 

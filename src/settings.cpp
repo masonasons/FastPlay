@@ -33,6 +33,7 @@ void LoadSettings() {
 
     g_rewindOnPauseMs = IniGetInt(L"Playback", L"RewindOnPauseMs", 0, g_configPath.c_str());
     if (g_rewindOnPauseMs < 0) g_rewindOnPauseMs = 0;
+    g_pauseResumes = IniGetInt(L"Playback", L"PauseResumes", 0, g_configPath.c_str()) != 0;
 
     g_allowAmplify = IniGetInt(L"Playback", L"AllowAmplify", 0, g_configPath.c_str()) != 0;
     g_rememberState = IniGetInt(L"Playback", L"RememberState", 0, g_configPath.c_str()) != 0;
@@ -237,6 +238,7 @@ void LoadSettings() {
     g_tapeStopMs = scrubTime(L"TapeStopMs", 600);
     g_tapeStartOnPlay = IniGetInt(L"Movement", L"TapeStartOnPlay", 1, g_configPath.c_str()) != 0;
     g_tapeStartMs = scrubTime(L"TapeStartMs", 600);
+    g_playPauseResumesTape = IniGetInt(L"Movement", L"PlayPauseResumesTape", 0, g_configPath.c_str()) != 0;
 
     // Validate current seek index
     if (g_currentSeekIndex < 0 || g_currentSeekIndex >= g_seekAmountCount || !g_seekEnabled[g_currentSeekIndex]) {
@@ -454,6 +456,7 @@ void SaveSettings() {
 
     swprintf(buf, 32, L"%d", g_rewindOnPauseMs);
     IniWriteString(L"Playback", L"RewindOnPauseMs", buf, g_configPath.c_str());
+    IniWriteString(L"Playback", L"PauseResumes", g_pauseResumes ? L"1" : L"0", g_configPath.c_str());
 
     IniWriteString(L"Playback", L"AllowAmplify", g_allowAmplify ? L"1" : L"0", g_configPath.c_str());
     IniWriteString(L"Playback", L"RememberState", g_rememberState ? L"1" : L"0", g_configPath.c_str());
@@ -625,6 +628,7 @@ void SaveSettings() {
     writeNumber(L"TapeStopMs", g_tapeStopMs);
     writeFlag(L"TapeStartOnPlay", g_tapeStartOnPlay);
     writeNumber(L"TapeStartMs", g_tapeStartMs);
+    writeFlag(L"PlayPauseResumesTape", g_playPauseResumesTape);
 
     // Save effect settings
     IniWriteString(L"Effects", L"Volume", g_effectEnabled[0] ? L"1" : L"0", g_configPath.c_str());

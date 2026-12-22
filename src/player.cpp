@@ -406,7 +406,8 @@ void KeepPlaceSaved() {
     }
 }
 
-static void TapeStartFirst();  // (with the seek modes, below)
+static void TapeStartFirst();      // (with the seek modes, below)
+static bool CancelTapeStopping();
 
 // Play or pause current track
 void PlayPause() {
@@ -417,6 +418,9 @@ void PlayPause() {
     }
 
     if (IsPlaying()) {
+        // Pressed while the tape slows for a pause or stop: with the option on,
+        // that is called off, as Play does
+        if (g_playPauseResumesTape && CancelTapeStopping()) return;
         // For live streams, stop instead of pause
         if (g_isLiveStream && !IsRewindable()) {
             Stop();
@@ -435,8 +439,6 @@ void PlayPause() {
 void FreeCurrentStream() {
     UnloadCurrent();
 }
-
-static bool CancelTapeStopping();  // (with the seek modes, below)
 
 // Play (restart if playing, resume if paused/stopped)
 void Play() {
@@ -495,6 +497,15 @@ void Pause() {
 
     UpdateWindowTitle();
     UpdateStatusBar();
+}
+
+void PauseCommand() {
+    if (!g_pauseResumes) {
+        Pause();
+        return;
+    }
+    // Once stopped, only Play and Play/Pause start it again
+    if (audio::IsLoaded() && audio::GetState() != audio::State::Stopped) PlayPause();
 }
 
 // Stop playback

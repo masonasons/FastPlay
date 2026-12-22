@@ -41,6 +41,7 @@ bool g_isBusy = false;
 int g_selectedDevice = -1;
 std::wstring g_selectedDeviceName;  // Device name for persistent storage
 int g_rewindOnPauseMs = 0;
+bool g_pauseResumes = false;
 bool g_allowAmplify = false;
 bool g_rememberState = false;
 int g_rememberPosMinutes = 0;
@@ -169,6 +170,7 @@ bool g_tapeStopOnStop = true;
 int g_tapeStopMs = 600;
 bool g_tapeStartOnPlay = true;
 int g_tapeStartMs = 600;
+bool g_playPauseResumesTape = false;
 
 bool g_wrapEffects = false;
 
