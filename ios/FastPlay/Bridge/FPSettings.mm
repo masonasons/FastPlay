@@ -96,6 +96,7 @@ const std::map<std::string, Option>& Options() {
         {"tapeStopMs", ScrubTime(g_tapeStopMs)},
         {"tapeStartOnPlay", Flag(g_tapeStartOnPlay)},
         {"tapeStartMs", ScrubTime(g_tapeStartMs)},
+        {"playPauseResumesTape", Flag(g_playPauseResumesTape)},
         // Effects
         {"rateStepMode", Plain(g_rateStepMode)},
         {"wrapEffects", Flag(g_wrapEffects)},

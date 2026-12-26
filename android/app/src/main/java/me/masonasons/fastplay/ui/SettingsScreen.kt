@@ -251,6 +251,7 @@ class SettingsScreen : SettingsPageScreen("Settings", {
                             number("Tape Stop Length", "tapeStopMs", "ms", 50.0..5000.0),
                             toggle("Tape Start When Playing", "tapeStartOnPlay"),
                             number("Tape Start Length", "tapeStartMs", "ms", 50.0..5000.0),
+                            toggle("Play/Pause During a Tape Stop Resumes", "playPauseResumesTape"),
                         )),
                 )
             },
