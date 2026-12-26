@@ -47,6 +47,10 @@ void SaveCurrentPosition();
 // of memory): saves where playback is when it starts or stops, and every half minute
 // while it plays. Call it often; twice a second will do.
 void KeepPlaceSaved();
+// Gapless playback: near the end of a track, opens the one that follows it and gives
+// it to the engine, and changes it if what follows changes (the playlist, shuffle,
+// repeat). Call it every second or so; KeepPlaceSaved() does it too.
+void KeepNextReady();
 
 // Seek modes (globals.h): slash cycles them; in spring and tape seeking, holding an
 // arrow scrubs (Start on the key going down, Stop on it coming up) and comma and

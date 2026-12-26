@@ -14,6 +14,16 @@
 // Scrubbing is a seek too: to where it starts, with the scrubber filling the ring
 // instead of the tempo processor, and backward, the decode thread reading the
 // source backward.
+//
+// What is loaded is a Track: its decoder and what has been read from it. The next
+// one can be waiting behind it (SetNext()), for gapless playback: once the first
+// is all decoded, the decode thread reads the next ahead, and where the first ends
+// the mix thread goes straight on into the next, in the same ring. At the same
+// sample rate it is one unbroken stream through the same tempo processor and
+// resampler; otherwise the first is played out and a processor of its own begins
+// the next on the very next frame. The device callback notices when the next is
+// heard, and the UI thread then makes it the one loaded (AdvanceToNext()). Until
+// then the first is still what is loaded: a seek in it takes the join back.
 
 #include "audio.h"
 #include "audio_internal.h"
@@ -215,6 +225,50 @@ private:
     size_t m_max = 0;
 };
 
+// A decoder and what has been read from it
+struct Track {
+    Track(std::unique_ptr<Decoder> source, TempoAlgorithm tempoAlgorithm)
+        : live(source->IsLive()), sourceRate(source->SampleRate()), length(source->Length()),
+          algorithm(tempoAlgorithm), decoder(std::move(source)) {
+        pcm.Reset(static_cast<size_t>(sourceRate * (live ? kStreamReadAhead : kFileReadAhead)));
+        cache.Reset(live ? 0 : static_cast<size_t>(sourceRate * kSourceCacheSeconds));
+    }
+
+    const bool live;
+    const int sourceRate;
+    const double length;
+    const TempoAlgorithm algorithm;
+
+    std::mutex decoderMutex;  // held while the decoder is in use, and to let it go
+    std::unique_ptr<Decoder> decoder;
+    int64_t decoderFrame = 0;  // the next frame the decoder would read (under decoderMutex)
+    PcmBuffer pcm;
+
+    // What goes into the buffer (pcm), under feedMutex: which way (reverse, and the
+    // reading backward: a chunk at a time, each ending where the last began), a
+    // file's decoded audio kept around where it plays, the next frame forward into
+    // the buffer, and the source's end once the decoder has met it. A seek into the
+    // cache, or any seek backward (which reads nothing yet), is made here at once,
+    // without waiting for the decode thread, whose reading meanwhile is kept in the
+    // cache but not put in the buffer: every seek moves feedGeneration on, and what
+    // was read for an older one is not used. Taken after decoderMutex, never before it.
+    std::mutex feedMutex;
+    uint64_t feedGeneration = 0;
+    SourceCache cache;
+    int64_t feedFrame = 0;
+    int64_t endFrame = -1;
+    bool reverse = false;
+    int64_t reverseEnd = 0;          // the source frame the next chunk ends at
+    int reverseChunkFrames = 0;
+    int64_t reverseFloor = 0;        // where reading backward stops (a frame of the source)
+    std::vector<float> reverseTail;  // the overlap held back to crossfade with the next chunk
+};
+
+// Where the next track's start is, as the mix thread makes it: not yet; straight on
+// through the same processor; or through one of its own (nextProcessor)
+enum class Join { None, Through, Fresh };
+const uint64_t kNoFrame = UINT64_MAX;
+
 struct Dsp {
     int id;
     DspProc proc;
@@ -244,10 +298,10 @@ struct Player::Impl {
     bool ringReady = false;
     std::mutex ringMutex;
 
-    // What is loaded
-    std::unique_ptr<Decoder> decoder;
+    // What is loaded, and what follows it. Both are changed by the UI thread only,
+    // under mixMutex and decodeMutex.
+    std::shared_ptr<Track> track, next;
     std::unique_ptr<TempoProcessor> processor;
-    PcmBuffer pcm;
     std::atomic<bool> loaded{false};
     std::atomic<State> state{State::Empty};
     std::atomic<bool> live{false};
@@ -259,7 +313,6 @@ struct Player::Impl {
     std::atomic<bool> running{false};
     std::mutex decodeMutex;
     std::condition_variable decodeWake;
-    std::mutex decoderMutex;       // held while the decoder is in use, and to replace it
     bool seekRequested = false;
     double seekTarget = 0;
     bool seekDone = false;
@@ -292,37 +345,32 @@ struct Player::Impl {
     std::atomic<bool> primed{false};
     std::atomic<float> fadeStep{1.0f / 384.0f};  // per frame: 8 ms; 1 when off
 
-    // Tempo settings, kept for the processor
+    // Tempo settings, kept for the processor (the next track's too, which the mix
+    // thread makes: changed under mixMutex)
     float tempo = 0, pitch = 0, rate = 1;
 
+    // The join to the next track (under mixMutex, but for the atomics, which the
+    // callback reads). The processor's time runs on through a join: trackOffset is
+    // where in it the track loaded begins.
+    Join join = Join::None;
+    double joinTime = 0;                          // Through: where the next begins, in the processor's time
+    std::unique_ptr<TempoProcessor> nextProcessor;  // Fresh
+    std::atomic<uint64_t> joinFrame{kNoFrame};    // the output frame (as `played` counts) it begins at
+    std::atomic<bool> joinReported{false};
+    double trackOffset = 0;
+    uint64_t produced = 0;                        // frames put in the ring since the last seek
+    double mixStart = 0;                          // the processor's time where reading the track began...
+    uint64_t mixRead = 0, nextRead = 0;           // ...and the frames read since, of it and of the next
+    // Each track's own gain (ReplayGain), on top of the volume, changing where the
+    // next one starts
+    std::atomic<float> trackGain{1.0f}, nextGain{1.0f};
+
     // Scrubbing: the scrubber (UI thread and mix thread, under mixMutex), and the
-    // decode thread reading backward (under feedMutex): a chunk at a time,
-    // each ending where the last began
+    // decode thread reading backward
     std::unique_ptr<Scrubber> scrub;
-    int sourceRate = 44100;
     bool seekReverse = false;        // with seekRequested: read backward from there
     int seekChunkFrames = 0;         // ...in chunks this long
     int64_t seekFloorFrames = 0;     // ...back to here
-    bool reverse = false;
-    int64_t reverseEnd = 0;          // the source frame the next chunk ends at
-    int reverseChunkFrames = 0;
-    int64_t reverseFloor = 0;        // where reading backward stops (a frame of the source)
-    std::vector<float> reverseTail;  // the overlap held back to crossfade with the next chunk
-
-    // What goes into the buffer (pcm), under feedMutex: which way (reverse, and the
-    // reading backward above), a file's decoded audio kept around where it plays,
-    // the next frame forward into the buffer, and the source's end once the decoder
-    // has met it. A seek into the cache, or any seek backward (which reads nothing
-    // yet), is made here at once, without waiting for the decode thread, whose
-    // reading meanwhile is kept in the cache but not put in the buffer: every seek
-    // moves feedGeneration on, and what was read for an older one is not used.
-    // Taken after decoderMutex, never before it.
-    std::mutex feedMutex;
-    uint64_t feedGeneration = 0;
-    SourceCache cache;
-    int64_t feedFrame = 0;
-    int64_t endFrame = -1;
-    int64_t decoderFrame = 0;  // the next frame the decoder would read (under decoderMutex)
 
     // The tape stop and start: the device takes what is already in the ring slower
     // and slower, pitch and all, down to a standstill (or faster and faster up from
@@ -368,6 +416,7 @@ struct Player::Impl {
 
     // UI handlers
     std::function<void()> endHandler;
+    std::function<void()> nextHandler;
     std::function<void()> titleHandler;
     std::function<void()> scrubEndHandler;
 };
@@ -462,6 +511,11 @@ void Callback(Engine& g, float* out, ma_uint32 frameCount) {
     }
     const float fadeStep = g.fadeStep.load();
 
+    // Where in this block the next track starts, if it does (read before `played`
+    // moves on)
+    const uint64_t joinFrame = g.joinFrame.load();
+    const uint64_t blockStart = g.played.load();
+
     // What the device takes from the ring: nothing while a seek's fade-out has
     // reached silence (the ring is being emptied), nor until a couple of periods
     // are in hand after one, so no block is ever cut off half way.
@@ -543,19 +597,40 @@ void Callback(Engine& g, float* out, ma_uint32 frameCount) {
     }
     if (fadingOutput && g.fadeLevel <= 0.0f && g.outputLevel <= 0.0f) g.fadedOut = true;
 
-    // The gain, ramped across the block so a change never clicks
-    float target = g.gain.load();
-    float start = g.appliedGain;
-    float step = (target - start) / static_cast<float>(frameCount);
-    for (ma_uint32 i = 0; i < frameCount; i++) {
-        float gain = start + step * static_cast<float>(i + 1);
-        out[i * 2] *= gain;
-        out[i * 2 + 1] *= gain;
-    }
-    g.appliedGain = target;
+    // The gain, ramped across the block so a change never clicks: this track's up to
+    // where the next one starts, and the next one's from there
+    const float volume = g.gain.load();
+    const ma_uint32 before =
+        joinFrame <= blockStart ? 0
+                                : static_cast<ma_uint32>(std::min<uint64_t>(joinFrame - blockStart, frameCount));
+    auto rampTo = [&](float target, ma_uint32 from, ma_uint32 to) {
+        if (from >= to) return;
+        const float start = g.appliedGain;
+        const float step = (target - start) / static_cast<float>(to - from);
+        for (ma_uint32 i = from; i < to; i++) {
+            const float gain = start + step * static_cast<float>(i - from + 1);
+            out[i * 2] *= gain;
+            out[i * 2 + 1] *= gain;
+        }
+        g.appliedGain = target;
+    };
+    rampTo(volume * g.trackGain.load(), 0, before);
+    rampTo(volume * g.nextGain.load(), before, frameCount);
 
-    // The end: everything produced and played
+    // The next track is heard
+    if (g.played.load() > g.joinFrame.load() && !g.joinReported.exchange(true)) {
+        RunOnUiThread([handler = g.nextHandler]() {
+            if (handler) handler();
+        });
+    }
+
+    // The end: everything produced and played (looked at again once claimed, as the
+    // mix thread may just have gone on into a next track that came late)
     if (g.primed.load() && done < frameCount && g.producerEnded.load() && !g.endReported.exchange(true)) {
+        if (!g.producerEnded.load()) {
+            g.endReported = false;
+            return;
+        }
         RunOnUiThread([handler = g.endHandler]() {
             if (handler) handler();
         });
@@ -654,18 +729,18 @@ ma_uint32 TapeBlock(Engine& g, float* out, ma_uint32 frameCount) {
 // source frame `frame`, or backward from it in chunks of `chunkFrames`, back as far
 // as `floorFrames`. The buffer is emptied, and what is being read for before is
 // not used.
-void SetFeed(Engine& g, int64_t frame, bool reverse, int chunkFrames, int64_t floorFrames) {
-    g.feedGeneration++;
-    g.reverse = reverse;
+void SetFeed(Track& t, int64_t frame, bool reverse, int chunkFrames, int64_t floorFrames) {
+    t.feedGeneration++;
+    t.reverse = reverse;
     if (reverse) {
-        g.reverseEnd = frame;
-        g.reverseChunkFrames = std::max(chunkFrames, g.sourceRate / 10);
-        g.reverseFloor = floorFrames;
-        g.reverseTail.clear();
+        t.reverseEnd = frame;
+        t.reverseChunkFrames = std::max(chunkFrames, t.sourceRate / 10);
+        t.reverseFloor = floorFrames;
+        t.reverseTail.clear();
     } else {
-        g.feedFrame = frame;
+        t.feedFrame = frame;
     }
-    g.pcm.Clear();
+    t.pcm.Clear();
 }
 
 // Reading backward, for scrubbing: the chunk before reverseEnd, reversed, into the
@@ -681,34 +756,34 @@ struct BackChunk {
 };
 
 // The next chunk backward (feedMutex held). False at the floor, which is the end.
-bool NextBackChunk(Engine& g, BackChunk& c) {
-    c.end = g.reverseEnd;
-    if (c.end <= g.reverseFloor) {
-        g.pcm.SetEnded();  // back at the start (or the oldest a live stream keeps)
+bool NextBackChunk(Track& t, BackChunk& c) {
+    c.end = t.reverseEnd;
+    if (c.end <= t.reverseFloor) {
+        t.pcm.SetEnded();  // back at the start (or the oldest a live stream keeps)
         return false;
     }
-    const int64_t overlap = g.sourceRate / 50;  // 20 ms
-    const int64_t settle = g.sourceRate / 10;   // 100 ms
-    c.start = std::max<int64_t>(g.reverseFloor, c.end - g.reverseChunkFrames);
-    c.from = std::max<int64_t>(g.reverseFloor, c.start - overlap);
-    c.seekTo = std::max<int64_t>(g.reverseFloor, c.from - settle);
+    const int64_t overlap = t.sourceRate / 50;  // 20 ms
+    const int64_t settle = t.sourceRate / 10;   // 100 ms
+    c.start = std::max<int64_t>(t.reverseFloor, c.end - t.reverseChunkFrames);
+    c.from = std::max<int64_t>(t.reverseFloor, c.start - overlap);
+    c.seekTo = std::max<int64_t>(t.reverseFloor, c.from - settle);
     return true;
 }
 
 // A chunk read (`got` frames from c.seekTo), reversed into the buffer (feedMutex held)
-void PutBackChunk(Engine& g, const BackChunk& c, const std::vector<float>& chunk, size_t got,
+void PutBackChunk(Track& t, const BackChunk& c, const std::vector<float>& chunk, size_t got,
                   std::vector<float>& reversed);
 
 // The next chunk backward from the cache, if it has its end (feedMutex held). If
 // the cache begins part way into it, a shorter chunk, from where the cache
 // begins (decoded on from before it, it needs no settling).
-bool BackChunkFromCache(Engine& g, std::vector<float>& chunk, std::vector<float>& reversed) {
+bool BackChunkFromCache(Track& t, std::vector<float>& chunk, std::vector<float>& reversed) {
     BackChunk c;
-    if (!g.reverse || !NextBackChunk(g, c) || !g.cache.Has(c.end - 1)) return false;
-    if (c.seekTo < g.cache.Start()) {
-        const int64_t overlap = g.sourceRate / 50;
-        if (c.from < g.cache.Start()) {
-            c.from = g.cache.Start();
+    if (!t.reverse || !NextBackChunk(t, c) || !t.cache.Has(c.end - 1)) return false;
+    if (c.seekTo < t.cache.Start()) {
+        const int64_t overlap = t.sourceRate / 50;
+        if (c.from < t.cache.Start()) {
+            c.from = t.cache.Start();
             c.start = std::max(c.start, c.from + overlap);
         }
         c.seekTo = c.from;
@@ -716,19 +791,19 @@ bool BackChunkFromCache(Engine& g, std::vector<float>& chunk, std::vector<float>
     }
     const size_t frames = static_cast<size_t>(c.end - c.seekTo);
     chunk.resize(frames * kChannels);
-    PutBackChunk(g, c, chunk, g.cache.Copy(c.seekTo, chunk.data(), frames), reversed);
+    PutBackChunk(t, c, chunk, t.cache.Copy(c.seekTo, chunk.data(), frames), reversed);
     return true;
 }
 
-void ReadBackward(Engine& g, std::vector<float>& chunk, std::vector<float>& reversed) {
+void ReadBackward(Track& t, std::vector<float>& chunk, std::vector<float>& reversed) {
     uint64_t generation;
     BackChunk c;
     {
-        std::lock_guard<std::mutex> feed(g.feedMutex);
-        if (!g.reverse) return;
-        if (BackChunkFromCache(g, chunk, reversed)) return;  // decoded lately: no seek
-        if (!NextBackChunk(g, c)) return;
-        generation = g.feedGeneration;
+        std::lock_guard<std::mutex> feed(t.feedMutex);
+        if (!t.reverse) return;
+        if (BackChunkFromCache(t, chunk, reversed)) return;  // decoded lately: no seek
+        if (!NextBackChunk(t, c)) return;
+        generation = t.feedGeneration;
     }
     const size_t frames = static_cast<size_t>(c.end - c.seekTo);
     const size_t keepStart = static_cast<size_t>(c.from - c.seekTo);
@@ -736,38 +811,38 @@ void ReadBackward(Engine& g, std::vector<float>& chunk, std::vector<float>& reve
     size_t got = 0;
     const auto began = std::chrono::steady_clock::now();
     {
-        std::lock_guard<std::mutex> use(g.decoderMutex);
-        if (!g.decoder) return;
-        g.decoderFrame = -1;  // wherever the seek and the reading leave it
-        if (g.decoder->Seek(static_cast<double>(c.seekTo) / g.sourceRate)) {
+        std::lock_guard<std::mutex> use(t.decoderMutex);
+        if (!t.decoder) return;
+        t.decoderFrame = -1;  // wherever the seek and the reading leave it
+        if (t.decoder->Seek(static_cast<double>(c.seekTo) / t.sourceRate)) {
             while (got < frames) {
-                int n = g.decoder->Read(chunk.data() + got * kChannels,
+                int n = t.decoder->Read(chunk.data() + got * kChannels,
                                         static_cast<int>(std::min<size_t>(4096, frames - got)));
                 if (n <= 0) break;
                 got += static_cast<size_t>(n);
             }
-            g.decoderFrame = c.seekTo + static_cast<int64_t>(got);
+            t.decoderFrame = c.seekTo + static_cast<int64_t>(got);
             // Kept from where it has settled, so scrubbing back over it again, or
             // playing on forward from it, needs no seek
-            std::lock_guard<std::mutex> feed(g.feedMutex);
-            if (got > keepStart) g.cache.Add(c.from, chunk.data() + keepStart * kChannels, got - keepStart);
+            std::lock_guard<std::mutex> feed(t.feedMutex);
+            if (got > keepStart) t.cache.Add(c.from, chunk.data() + keepStart * kChannels, got - keepStart);
         }
     }
-    std::lock_guard<std::mutex> feed(g.feedMutex);
-    if (generation != g.feedGeneration) return;  // a seek came meanwhile
-    PutBackChunk(g, c, chunk, got, reversed);
+    std::lock_guard<std::mutex> feed(t.feedMutex);
+    if (generation != t.feedGeneration) return;  // a seek came meanwhile
+    PutBackChunk(t, c, chunk, got, reversed);
     // Slow to seek (a CD's drive moving back each time): longer chunks, so it
     // seeks less often and keeps up
     if (std::chrono::steady_clock::now() - began > std::chrono::milliseconds(50)) {
-        g.reverseChunkFrames = std::min(g.reverseChunkFrames * 2, 4 * g.sourceRate);
+        t.reverseChunkFrames = std::min(t.reverseChunkFrames * 2, 4 * t.sourceRate);
     }
 }
 
-void PutBackChunk(Engine& g, const BackChunk& c, const std::vector<float>& chunk, size_t got,
+void PutBackChunk(Track& t, const BackChunk& c, const std::vector<float>& chunk, size_t got,
                   std::vector<float>& reversed) {
     const int64_t start = c.start, from = c.from;
     const size_t keepStart = static_cast<size_t>(c.from - c.seekTo);
-    g.reverseEnd = start;
+    t.reverseEnd = start;
     if (got <= keepStart) return;
     const size_t count = got - keepStart;
     reversed.resize(count * kChannels);
@@ -776,64 +851,64 @@ void PutBackChunk(Engine& g, const BackChunk& c, const std::vector<float>& chunk
         reversed[i * kChannels + 1] = chunk[(got - 1 - i) * kChannels + 1];
     }
     // Its first frames are the same audio as the last chunk's held-back tail
-    const size_t fade = std::min(count, g.reverseTail.size() / kChannels);
+    const size_t fade = std::min(count, t.reverseTail.size() / kChannels);
     for (size_t i = 0; i < fade; i++) {
         float w = (static_cast<float>(i) + 0.5f) / static_cast<float>(fade);
         for (int ch = 0; ch < kChannels; ch++) {
             float& s = reversed[i * kChannels + ch];
-            s = s * w + g.reverseTail[i * kChannels + ch] * (1.0f - w);
+            s = s * w + t.reverseTail[i * kChannels + ch] * (1.0f - w);
         }
     }
     // Hold back its own overlap (none at the very start: nothing comes after it)
     const size_t hold = std::min(count, static_cast<size_t>(start - from));
-    g.pcm.Write(reversed.data(), count - hold);
-    g.reverseTail.assign(reversed.end() - static_cast<std::ptrdiff_t>(hold * kChannels), reversed.end());
+    t.pcm.Write(reversed.data(), count - hold);
+    t.reverseTail.assign(reversed.end() - static_cast<std::ptrdiff_t>(hold * kChannels), reversed.end());
 }
 
 // A file, going forward: the next block into the buffer, from what was decoded
 // lately while there is some, then from the decoder (seeking it there first if
 // it is elsewhere). What the decoder reads goes into the cache whatever happens,
 // and into the buffer unless a seek came while it read.
-void ReadForward(Engine& g, std::vector<float>& block) {
+void ReadForward(Track& t, std::vector<float>& block) {
     uint64_t generation;
     int64_t frame;
     {
-        std::lock_guard<std::mutex> feed(g.feedMutex);
-        if (g.reverse) return;
-        generation = g.feedGeneration;
-        frame = g.feedFrame;
-        size_t got = g.cache.Copy(frame, block.data(), 4096);
+        std::lock_guard<std::mutex> feed(t.feedMutex);
+        if (t.reverse) return;
+        generation = t.feedGeneration;
+        frame = t.feedFrame;
+        size_t got = t.cache.Copy(frame, block.data(), 4096);
         if (got > 0) {
-            g.pcm.Write(block.data(), got);
-            g.feedFrame += static_cast<int64_t>(got);
+            t.pcm.Write(block.data(), got);
+            t.feedFrame += static_cast<int64_t>(got);
             return;
         }
-        if (g.endFrame >= 0 && frame >= g.endFrame) {
-            g.pcm.SetEnded();
+        if (t.endFrame >= 0 && frame >= t.endFrame) {
+            t.pcm.SetEnded();
             return;
         }
     }
-    std::lock_guard<std::mutex> use(g.decoderMutex);
-    if (!g.decoder) return;
-    bool there = g.decoderFrame == frame;
-    if (!there && g.decoder->Seek(static_cast<double>(frame) / g.sourceRate)) {
-        g.decoderFrame = frame;
+    std::lock_guard<std::mutex> use(t.decoderMutex);
+    if (!t.decoder) return;
+    bool there = t.decoderFrame == frame;
+    if (!there && t.decoder->Seek(static_cast<double>(frame) / t.sourceRate)) {
+        t.decoderFrame = frame;
         there = true;
     }
-    int n = there ? g.decoder->Read(block.data(), 4096) : 0;
-    std::lock_guard<std::mutex> feed(g.feedMutex);
+    int n = there ? t.decoder->Read(block.data(), 4096) : 0;
+    std::lock_guard<std::mutex> feed(t.feedMutex);
     if (n > 0) {
-        g.cache.Add(g.decoderFrame, block.data(), static_cast<size_t>(n));
-        g.decoderFrame += n;
+        t.cache.Add(t.decoderFrame, block.data(), static_cast<size_t>(n));
+        t.decoderFrame += n;
     } else if (there) {
-        g.endFrame = g.decoderFrame;
+        t.endFrame = t.decoderFrame;
     }
-    if (generation != g.feedGeneration) return;
+    if (generation != t.feedGeneration) return;
     if (n > 0) {
-        g.pcm.Write(block.data(), static_cast<size_t>(n));
-        g.feedFrame += n;
+        t.pcm.Write(block.data(), static_cast<size_t>(n));
+        t.feedFrame += n;
     } else {
-        g.pcm.SetEnded();  // the end, or it could not seek there
+        t.pcm.SetEnded();  // the end, or it could not seek there
     }
 }
 
@@ -842,9 +917,11 @@ void DecodeLoop(Engine* engine) {
     std::vector<float> block(4096 * kChannels);
     std::vector<float> chunk, reversed;
     while (g.running) {
-        bool backward;
+        std::shared_ptr<Track> track;  // what to read: the track loaded, or the next
+        bool backward = false;
         {
             std::unique_lock<std::mutex> lock(g.decodeMutex);
+            track = g.track;
             if (g.seekRequested) {
                 g.seekRequested = false;
                 double target = g.seekTarget;
@@ -852,25 +929,25 @@ void DecodeLoop(Engine* engine) {
                 int chunkFrames = g.seekChunkFrames;
                 int64_t floorFrames = g.seekFloorFrames;
                 lock.unlock();
-                bool ok = true;
-                {
-                    std::lock_guard<std::mutex> use(g.decoderMutex);
+                bool ok = false;
+                if (track) {
+                    Track& t = *track;
+                    std::lock_guard<std::mutex> use(t.decoderMutex);
+                    ok = t.decoder != nullptr;
                     bool seek;
-                    const int64_t frame = std::llround(target * g.sourceRate);
+                    const int64_t frame = std::llround(target * t.sourceRate);
                     {
-                        std::lock_guard<std::mutex> feed(g.feedMutex);
-                        SetFeed(g, frame, reverse && g.decoder, chunkFrames, floorFrames);
+                        std::lock_guard<std::mutex> feed(t.feedMutex);
+                        SetFeed(t, frame, reverse && t.decoder, chunkFrames, floorFrames);
                         // Backward, nothing to do yet (the first chunk ends here); a
                         // file, nothing either into what was decoded lately, or where
                         // the decoder already is
-                        seek = g.decoder && !g.reverse &&
-                               (g.live || !(g.cache.Has(frame) || frame == g.decoderFrame));
+                        seek = t.decoder && !t.reverse &&
+                               (t.live || !(t.cache.Has(frame) || frame == t.decoderFrame));
                     }
                     if (seek) {
-                        ok = g.decoder->Seek(target);
-                        g.decoderFrame = ok ? frame : -1;
-                    } else if (!g.decoder) {
-                        ok = false;
+                        ok = t.decoder->Seek(target);
+                        t.decoderFrame = ok ? frame : -1;
                     }
                 }
                 lock.lock();
@@ -879,43 +956,56 @@ void DecodeLoop(Engine* engine) {
                 g.seekFinished.notify_all();
                 continue;
             }
-            size_t room;
-            {
-                std::lock_guard<std::mutex> feed(g.feedMutex);
-                backward = g.reverse;
-                // Room for a block, or backward, for a whole chunk and its overlap
-                room = backward ? static_cast<size_t>(g.reverseChunkFrames + g.sourceRate / 50) : 4096;
+            bool ready = false;
+            if (track) {
+                Track& t = *track;
+                size_t room;
+                {
+                    std::lock_guard<std::mutex> feed(t.feedMutex);
+                    backward = t.reverse;
+                    // Room for a block, or backward, for a whole chunk and its overlap
+                    room = backward ? static_cast<size_t>(t.reverseChunkFrames + t.sourceRate / 50) : 4096;
+                }
+                // (a live stream kept for rewinding that has played all it has: until more comes)
+                ready = !t.pcm.DecoderEnded() && t.pcm.Space() >= room && (backward || !t.decoder->Starved());
+                // All of it read: the next track, ahead of its start. (Not before, so
+                // that a slow one never keeps this one waiting.)
+                if (!ready && !backward && g.next && t.pcm.DecoderEnded() && !g.next->pcm.DecoderEnded() &&
+                    g.next->pcm.Space() >= 4096) {
+                    track = g.next;
+                    ready = true;
+                }
             }
-            // (a live stream kept for rewinding that has played all it has: until more comes)
-            if (!g.decoder || g.pcm.DecoderEnded() || g.pcm.Space() < room || (!backward && g.decoder->Starved())) {
+            if (!ready) {
+                track.reset();
                 g.decodeWake.wait_for(lock, std::chrono::milliseconds(20));
                 continue;
             }
         }
+        Track& t = *track;
         if (backward) {
-            ReadBackward(g, chunk, reversed);
+            ReadBackward(t, chunk, reversed);
             continue;
         }
-        if (!g.live) {
-            ReadForward(g, block);
+        if (!t.live) {
+            ReadForward(t, block);
             continue;
         }
         bool titleChanged;
         {
-            // Written while the decoder is still held, so a block read from a
-            // decoder being unloaded never lands in the next one's buffer.
-            std::lock_guard<std::mutex> use(g.decoderMutex);
-            if (!g.decoder) continue;
-            int got = g.decoder->Read(block.data(), 4096);
+            // (None if it is being unloaded)
+            std::lock_guard<std::mutex> use(t.decoderMutex);
+            if (!t.decoder) continue;
+            int got = t.decoder->Read(block.data(), 4096);
             {
-                std::lock_guard<std::mutex> feed(g.feedMutex);
+                std::lock_guard<std::mutex> feed(t.feedMutex);
                 if (got > 0) {
-                    g.pcm.Write(block.data(), static_cast<size_t>(got));
-                } else if (!g.decoder->Starved()) {
-                    g.pcm.SetEnded();
+                    t.pcm.Write(block.data(), static_cast<size_t>(got));
+                } else if (!t.decoder->Starved()) {
+                    t.pcm.SetEnded();
                 }
             }
-            titleChanged = TakeStreamTitleChange(g.decoder.get());
+            titleChanged = TakeStreamTitleChange(t.decoder.get());
         }
         if (titleChanged) {
             RunOnUiThread([handler = g.titleHandler]() {
@@ -936,6 +1026,80 @@ void RunDsps(Engine& g, float* samples, int frames) {
     if (g.tap && !g.tapBeforeEffects) g.tap(samples, frames, kChannels, g.outputRate, g.tapUser);
 }
 
+// What the tempo processor reads: the track loaded, and straight on into the next
+// where it ends, if that can go through the same processor. (Under mixMutex.)
+class MixSource : public PcmSource {
+public:
+    explicit MixSource(Engine& engine) : g(engine) {}
+
+    int Available() override {
+        int frames = g.join == Join::None ? g.track->pcm.Available() : 0;
+        if (g.join != Join::None || Continues()) frames += g.next->pcm.Available();
+        return frames;
+    }
+
+    int Read(float* out, int frames) override {
+        int got = 0;
+        if (g.join == Join::None) {
+            got = g.track->pcm.Read(out, frames);
+            g.mixRead += static_cast<uint64_t>(got);
+            if (got == frames || !g.track->pcm.Ended() || !Continues()) return got;
+            g.join = Join::Through;
+            g.joinTime = g.mixStart + static_cast<double>(g.mixRead) / g.track->sourceRate;
+        }
+        const int more = g.next->pcm.Read(out + static_cast<size_t>(got) * kChannels, frames - got);
+        g.nextRead += static_cast<uint64_t>(more);
+        return got + more;
+    }
+
+    bool Ended() override {
+        if (g.join != Join::None) return g.next->pcm.Ended();
+        return g.track->pcm.Ended() && !Continues();
+    }
+
+private:
+    // (With nothing of the next read yet, the track is played out instead, and the
+    // next joined on when it comes: JoinFresh().)
+    bool Continues() {
+        return g.next && !g.playReverse && g.next->sourceRate == g.track->sourceRate &&
+               g.next->algorithm == g.track->algorithm && g.processor->UpToDate() && g.next->pcm.Available() > 0;
+    }
+
+    Engine& g;
+};
+
+// The track is played out (into the ring), and the next is there to follow it
+bool CanJoin(Engine& g) {
+    return g.join == Join::None && g.next && !g.playReverse && !g.scrub && g.next->pcm.Available() > 0;
+}
+
+// The next track from here in the ring, through a processor of its own
+void JoinFresh(Engine& g) {
+    g.nextProcessor = TempoProcessor::Create(g.next->algorithm, g.next->sourceRate, g.outputRate);
+    g.nextProcessor->SetTempo(g.tempo);
+    g.nextProcessor->SetPitch(g.pitch);
+    g.nextProcessor->SetRate(g.rate);
+    g.nextProcessor->Restart(0.0);
+    g.join = Join::Fresh;
+    g.joinFrame = g.produced;
+}
+
+// Takes the join back, before the UI thread has made the next track the one loaded:
+// it waits at its start again. What the ring has of it is for the caller to drop.
+// (Under mixMutex.)
+void Unjoin(Engine& g) {
+    if (g.join == Join::None) return;
+    g.join = Join::None;
+    g.joinFrame = kNoFrame;
+    g.joinReported = false;
+    g.nextProcessor.reset();
+    g.nextRead = 0;
+    if (g.next) {
+        std::lock_guard<std::mutex> feed(g.next->feedMutex);
+        SetFeed(*g.next, 0, false, 0, 0);
+    }
+}
+
 void MixLoop(Engine* engine) {
     Engine& g = *engine;
     g.mixBlock.resize(static_cast<size_t>(kMixBlockFrames) * kChannels);
@@ -943,18 +1107,28 @@ void MixLoop(Engine* engine) {
         bool idle = true;
         {
             std::lock_guard<std::mutex> lock(g.mixMutex);
+            // A next track that came only once this one was all in the ring: straight
+            // after it, unless its end has been heard (and reported) already
+            if (g.processor && g.ringReady && g.producerEnded && CanJoin(g) && !g.endReported.exchange(true)) {
+                JoinFresh(g);
+                g.producerEnded = false;
+                g.endReported = false;
+            }
             if (g.processor && g.ringReady && !g.producerEnded) {
+                PcmBuffer& pcm = g.track->pcm;
                 // A stream fills its buffer before it plays (and after it runs dry).
                 if (g.mixWaiting) {
-                    if (g.pcm.Available() >= static_cast<int>(g.prebufferFrames) || g.pcm.DecoderEnded()) {
+                    if (pcm.Available() >= static_cast<int>(g.prebufferFrames) || pcm.DecoderEnded()) {
                         g.mixWaiting = false;
                     }
                 }
                 ma_uint32 space = ma_pcm_rb_available_write(&g.ring);
                 if (!g.mixWaiting && space >= static_cast<ma_uint32>(kMixBlockFrames)) {
                     bool ended = false;
-                    int frames = g.scrub ? g.scrub->Fill(g.pcm, g.mixBlock.data(), kMixBlockFrames)
-                                         : g.processor->Fill(g.pcm, g.mixBlock.data(), kMixBlockFrames, ended);
+                    MixSource source(g);
+                    TempoProcessor& processor = g.join == Join::Fresh ? *g.nextProcessor : *g.processor;
+                    int frames = g.scrub ? g.scrub->Fill(pcm, g.mixBlock.data(), kMixBlockFrames)
+                                         : processor.Fill(source, g.mixBlock.data(), kMixBlockFrames, ended);
                     if (frames > 0) {
                         ma_uint32 left = static_cast<ma_uint32>(frames);
                         const float* src = g.mixBlock.data();
@@ -967,11 +1141,24 @@ void MixLoop(Engine* engine) {
                             src += static_cast<size_t>(n) * kChannels;
                             left -= n;
                         }
+                        g.produced += static_cast<uint64_t>(frames);
                         idle = false;
                     }
-                    if (ended) {
+                    if (g.join == Join::Through && g.joinFrame.load() == kNoFrame) {
+                        // Where the next begins, once that has come out of the processor
+                        uint64_t at;
+                        if (g.processor->FrameAt(g.joinTime, at)) {
+                            g.joinFrame = at;
+                        } else if (ended) {
+                            g.joinFrame = g.produced;
+                        }
+                    }
+                    if (ended && CanJoin(g)) {
+                        JoinFresh(g);
+                        idle = false;
+                    } else if (ended) {
                         g.producerEnded = true;
-                    } else if (frames < kMixBlockFrames && g.live && !g.pcm.DecoderEnded() &&
+                    } else if (frames < kMixBlockFrames && g.live && !pcm.DecoderEnded() &&
                                ma_pcm_rb_available_read(&g.ring) == 0) {
                         g.mixWaiting = true;  // ran dry: buffer again
                     }
@@ -1095,7 +1282,9 @@ void ResetOutput(Engine& g) {
     if (g.ringReady) ma_pcm_rb_reset(&g.ring);
     g.tapeRamp = false;
     g.primed = false;
+    g.joinFrame = kNoFrame;
     g.played = 0;
+    g.produced = 0;
     g.producerEnded = false;
     g.endReported = false;
 }
@@ -1121,6 +1310,35 @@ void StartTapeRamp(Engine& g, double speed, bool rising) {
 void EndTapeStop(Engine& g) {
     std::lock_guard<std::mutex> lock(g.ringMutex);
     g.tapeRamp = false;
+}
+
+// Seconds into the track loaded of what is heard now (under mixMutex)
+double PositionNow(Engine& g) {
+    const uint64_t played = g.played.load();
+    double seconds = g.scrub       ? g.scrub->PositionAt(played)
+                     : g.processor ? g.processor->PositionAt(played) - g.trackOffset
+                                   : 0.0;
+    // In reverse the processor counts forward from where it started, while the
+    // source goes back from there
+    if (!g.scrub && g.processor && g.playReverse) seconds = std::max(0.0, 2 * g.reverseFrom - seconds);
+    // Up to its end, though the next track is heard and not yet the one loaded
+    if (g.join == Join::Through) seconds = std::min(seconds, g.joinTime - g.trackOffset);
+    if (g.length > 0) seconds = std::min(seconds, g.length);
+    return std::max(0.0, seconds);
+}
+
+// A track let go of: its decoder asked to give up if it is blocked on the network,
+// then closed, once the decode thread is out of it. With no lock held, here or by the
+// caller: a decoder with a thread of its own (MIDI to an output port) asks for the
+// position, which takes mixMutex, and its destructor waits for that thread.
+void Close(std::shared_ptr<Track> track) {
+    if (!track) return;
+    if (track->decoder) track->decoder->Abort();
+    std::unique_ptr<Decoder> closed;
+    {
+        std::lock_guard<std::mutex> use(track->decoderMutex);
+        closed = std::move(track->decoder);
+    }
 }
 
 // Fades the sound out and waits until it is silent (a few milliseconds), so what
@@ -1230,10 +1448,10 @@ bool Player::Load(std::unique_ptr<Decoder> decoder, TempoAlgorithm algorithm) {
 
     std::unique_lock<std::mutex> mix(g.mixMutex);
     std::lock_guard<std::mutex> decode(g.decodeMutex);
-    g.live = decoder->IsLive();
-    g.length = decoder->Length();
-    const int rate = decoder->SampleRate();
-    g.pcm.Reset(static_cast<size_t>(rate * (g.live ? kStreamReadAhead : kFileReadAhead)));
+    g.track = std::make_shared<Track>(std::move(decoder), algorithm);
+    g.live = g.track->live;
+    g.length = g.track->length;
+    const int rate = g.track->sourceRate;
     g.prebufferFrames = g.live ? static_cast<size_t>(rate * kStreamPrebuffer) : 0;
     g.mixWaiting = g.live.load();
     g.processor = TempoProcessor::Create(algorithm, rate, g.outputRate);
@@ -1242,18 +1460,10 @@ bool Player::Load(std::unique_ptr<Decoder> decoder, TempoAlgorithm algorithm) {
     g.processor->SetRate(g.live ? 1.0f : g.rate);
     g.processor->Restart(0.0);
     g.scrub.reset();
-    g.sourceRate = rate;
-    {
-        std::lock_guard<std::mutex> use(g.decoderMutex);
-        g.decoder = std::move(decoder);
-        g.decoderFrame = 0;
-        std::lock_guard<std::mutex> feed(g.feedMutex);
-        g.feedGeneration++;
-        g.reverse = false;
-        g.cache.Reset(g.live ? 0 : static_cast<size_t>(rate * kSourceCacheSeconds));
-        g.feedFrame = 0;
-        g.endFrame = -1;
-    }
+    g.trackGain = 1.0f;
+    g.trackOffset = 0;
+    g.mixStart = 0;
+    g.mixRead = 0;
     g.playReverse = false;
     g.seekRequested = false;
     ResetOutput(g);
@@ -1270,31 +1480,100 @@ void Player::Unload() {
     g.state = State::Empty;
     g.fadeOut = false;
 	StopIdleDevice(g);
-    // A decoder blocked on the network is asked to give up, then the threads are
-    // held while it goes.
-    if (g.decoder) g.decoder->Abort();
-    // The decoder is destroyed after the locks below are released, as this function
-    // returns: a decoder with a thread of its own (MIDI to an output port) asks for
-    // the position, which takes mixMutex, and its destructor waits for that thread.
-    std::unique_ptr<Decoder> unloaded;
+    std::shared_ptr<Track> track, next;
+    {
+        std::unique_lock<std::mutex> mix(g.mixMutex);
+        std::lock_guard<std::mutex> decode(g.decodeMutex);
+        g.loaded = false;
+        track = std::move(g.track);
+        next = std::move(g.next);
+        g.track.reset();
+        g.next.reset();
+        Unjoin(g);
+        g.processor.reset();
+        g.scrub.reset();
+        g.playReverse = false;
+        ResetOutput(g);
+        g.live = false;
+        g.length = 0;
+    }
+    Close(std::move(track));
+    Close(std::move(next));
+}
+
+bool Player::SetNext(std::unique_ptr<Decoder> decoder, TempoAlgorithm algorithm, float gain) {
+    Engine& g = *m;
+    if (!decoder || decoder->IsLive() || !g.loaded || g.live) return false;
+    if (!ClearNext()) return false;
     std::unique_lock<std::mutex> mix(g.mixMutex);
     std::lock_guard<std::mutex> decode(g.decodeMutex);
-    g.loaded = false;
-    g.processor.reset();
-    g.scrub.reset();
+    g.next = std::make_shared<Track>(std::move(decoder), algorithm);
+    g.nextGain = gain;
+    g.decodeWake.notify_one();
+    return true;
+}
+
+bool Player::ClearNext() {
+    Engine& g = *m;
+    std::shared_ptr<Track> next;
+    bool joined;
+    double at = 0;
     {
-        std::lock_guard<std::mutex> use(g.decoderMutex);
-        unloaded = std::move(g.decoder);
-        std::lock_guard<std::mutex> feed(g.feedMutex);
-        g.feedGeneration++;
-        g.reverse = false;
-        g.cache.Reset(0);
+        std::unique_lock<std::mutex> mix(g.mixMutex);
+        std::lock_guard<std::mutex> decode(g.decodeMutex);
+        if (!g.next) return true;
+        if (g.played.load() > g.joinFrame.load()) return false;  // it is playing
+        joined = g.join != Join::None;
+        if (joined) at = PositionNow(g);
+        next = std::move(g.next);
+        g.next.reset();
+        Unjoin(g);
     }
-    g.playReverse = false;
-    g.pcm.Clear();
-    ResetOutput(g);
-    g.live = false;
-    g.length = 0;
+    Close(std::move(next));
+    // The ring already has the start of it: made again, without
+    if (joined) Seek(at);
+    return true;
+}
+
+bool Player::AdvanceToNext() {
+    Engine& g = *m;
+    std::shared_ptr<Track> old;
+    {
+        std::unique_lock<std::mutex> mix(g.mixMutex);
+        std::lock_guard<std::mutex> decode(g.decodeMutex);
+        const uint64_t frame = g.joinFrame.load();
+        // (A seek may have taken the join back since it was heard)
+        if (g.join == Join::None || g.played.load() <= frame) return false;
+        old = std::move(g.track);
+        g.track = std::move(g.next);
+        g.next.reset();
+        g.length = g.track->length;
+        // In this order: the callback may be looking (it takes the next one's gain
+        // from joinFrame on, and is to find the same one without it)
+        g.trackGain = g.nextGain.load();
+        g.joinFrame = kNoFrame;
+        if (g.join == Join::Fresh) {
+            g.processor = std::move(g.nextProcessor);
+            g.played -= frame;
+            g.produced -= frame;
+            g.trackOffset = 0;
+        } else {
+            g.trackOffset = g.joinTime;
+        }
+        g.mixStart = g.trackOffset;
+        g.mixRead = g.nextRead;
+        g.nextRead = 0;
+        g.join = Join::None;
+        g.joinReported = false;
+    }
+    g.decodeWake.notify_all();
+    Close(std::move(old));
+    return true;
+}
+
+void Player::SetTrackGain(float linear) {
+    Engine& g = *m;
+    g.trackGain = linear;
 }
 
 bool Player::IsLoaded() {
@@ -1303,7 +1582,7 @@ bool Player::IsLoaded() {
 }
 const Decoder* Player::Current() {
     Engine& g = *m;
-    return g.loaded ? g.decoder.get() : nullptr;
+    return g.loaded ? g.track->decoder.get() : nullptr;
 }
 
 namespace {
@@ -1356,13 +1635,7 @@ double Player::Position() {
     Engine& g = *m;
     if (!g.loaded) return 0.0;
     std::lock_guard<std::mutex> mix(g.mixMutex);
-    double seconds = g.scrub       ? g.scrub->PositionAt(g.played.load())
-                     : g.processor ? g.processor->PositionAt(g.played.load())
-                                   : 0.0;
-    // In reverse the processor counts forward from where it started, while the
-    // source goes back from there
-    if (!g.scrub && g.processor && g.playReverse) seconds = std::max(0.0, 2 * g.reverseFrom - seconds);
-    return g.length > 0 ? std::min(seconds, g.length) : seconds;
+    return PositionNow(g);
 }
 
 double Player::Length() {
@@ -1385,27 +1658,28 @@ void SetScrubSound(Engine& g, Scrubber& scrub) { scrub.SetSound(g.pitch, g.live 
 // first chunk, or forward into what was decoded lately. False if the decoder
 // has to seek.
 bool SeekNow(Engine& g, double seconds, int reverseChunkFrames, double floorSeconds) {
-    if (g.live || !g.decoder) return false;
-    const int64_t frame = std::llround(seconds * g.sourceRate);
-    std::lock_guard<std::mutex> feed(g.feedMutex);
-    if (reverseChunkFrames <= 0 && !g.cache.Has(frame)) return false;
-    SetFeed(g, frame, reverseChunkFrames > 0, reverseChunkFrames, static_cast<int64_t>(floorSeconds * g.sourceRate));
+    Track& t = *g.track;
+    if (t.live || !t.decoder) return false;
+    const int64_t frame = std::llround(seconds * t.sourceRate);
+    std::lock_guard<std::mutex> feed(t.feedMutex);
+    if (reverseChunkFrames <= 0 && !t.cache.Has(frame)) return false;
+    SetFeed(t, frame, reverseChunkFrames > 0, reverseChunkFrames, static_cast<int64_t>(floorSeconds * t.sourceRate));
     // A start on the buffer from the cache, here, so it plays at once even while
     // the decode thread is still busy with the drive or the decoder
-    if (g.reverse) {
+    if (t.reverse) {
         std::vector<float> chunk, reversed;
         for (int i = 0; i < 2; i++) {
-            if (g.pcm.Space() < static_cast<size_t>(g.reverseChunkFrames + g.sourceRate / 50)) break;
-            if (!BackChunkFromCache(g, chunk, reversed)) break;
+            if (t.pcm.Space() < static_cast<size_t>(t.reverseChunkFrames + t.sourceRate / 50)) break;
+            if (!BackChunkFromCache(t, chunk, reversed)) break;
         }
     } else {
         std::vector<float> block(4096 * kChannels);
-        const int64_t until = frame + 2 * g.sourceRate;  // a couple of seconds
-        while (g.feedFrame < until && g.pcm.Space() >= 4096) {
-            size_t got = g.cache.Copy(g.feedFrame, block.data(), 4096);
+        const int64_t until = frame + 2 * t.sourceRate;  // a couple of seconds
+        while (t.feedFrame < until && t.pcm.Space() >= 4096) {
+            size_t got = t.cache.Copy(t.feedFrame, block.data(), 4096);
             if (got == 0) break;
-            g.pcm.Write(block.data(), got);
-            g.feedFrame += static_cast<int64_t>(got);
+            t.pcm.Write(block.data(), got);
+            t.feedFrame += static_cast<int64_t>(got);
         }
     }
     return true;
@@ -1418,7 +1692,7 @@ bool SeekNow(Engine& g, double seconds, int reverseChunkFrames, double floorSeco
 bool Reposition(Engine& g, double seconds, std::unique_ptr<Scrubber> scrub, int reverseChunkFrames, double floorSeconds = 0) {
     if (g.length > 0) seconds = std::min(seconds, g.length);
     if (seconds < 0) seconds = 0;
-    if (!scrub && g.playReverse) reverseChunkFrames = g.sourceRate;  // a second at a time
+    if (!scrub && g.playReverse) reverseChunkFrames = g.track->sourceRate;  // a second at a time
     FadeOut(g, false);
     struct FadeBackIn {
         Engine& g;
@@ -1431,7 +1705,7 @@ bool Reposition(Engine& g, double seconds, std::unique_ptr<Scrubber> scrub, int 
         g.seekTarget = seconds;
         g.seekReverse = reverseChunkFrames > 0;
         g.seekChunkFrames = reverseChunkFrames;
-        g.seekFloorFrames = static_cast<int64_t>(floorSeconds * g.sourceRate);
+        g.seekFloorFrames = static_cast<int64_t>(floorSeconds * g.track->sourceRate);
         g.seekRequested = true;
         g.seekDone = false;
         g.decodeWake.notify_all();
@@ -1441,6 +1715,10 @@ bool Reposition(Engine& g, double seconds, std::unique_ptr<Scrubber> scrub, int 
     g.scrub = std::move(scrub);
     g.reverseFrom = seconds;
     if (g.processor && !g.scrub) g.processor->Restart(seconds);
+    Unjoin(g);  // the next track, if the ring had its start already, is to come again
+    g.trackOffset = 0;
+    g.mixStart = seconds;
+    g.mixRead = 0;
     ResetOutput(g);
     g.decodeWake.notify_all();
     return ok;
@@ -1459,9 +1737,9 @@ void RemakeAhead(Player& player) {
 
 bool Player::LiveRange(double& start, double& live) {
     Engine& g = *m;
-    if (!g.loaded || !g.live || !g.decoder) return false;
+    if (!g.loaded || !g.live || !g.track->decoder) return false;
     double end;
-    if (!g.decoder->Rewindable(start, end)) return false;
+    if (!g.track->decoder->Rewindable(start, end)) return false;
     // As much in hand as a stream starts with, and a little
     live = std::max(start, end - kStreamPrebuffer - 0.5);
     return true;
@@ -1487,13 +1765,13 @@ bool Player::StartScrub(ScrubStyle style, int direction, float speed, bool fromS
         floor += 1.0;  // clear of what is about to be dropped
     }
     double from = Position();
-    auto scrub = std::make_unique<Scrubber>(style, direction, speed, g.sourceRate, g.outputRate, from, g.scrubTiming,
+    auto scrub = std::make_unique<Scrubber>(style, direction, speed, g.track->sourceRate, g.outputRate, from, g.scrubTiming,
                                             fromStandstill ? Scrubber::Begin::HeldFromStandstill : Scrubber::Begin::Held);
     SetScrubSound(g, *scrub);
     // Backward, the source is read in chunks: longer the faster it goes, so the
     // seeks between them stay few
     int chunk = 0;
-    if (direction < 0) chunk = static_cast<int>(g.sourceRate * std::clamp(speed * 0.125, 0.25, 2.0));
+    if (direction < 0) chunk = static_cast<int>(g.track->sourceRate * std::clamp(speed * 0.125, 0.25, 2.0));
     return Reposition(g, from, std::move(scrub), chunk, floor);
 }
 
@@ -1514,7 +1792,7 @@ bool Player::StopScrub() {
 
 bool Player::SetReverse(bool on) {
     Engine& g = *m;
-    if (!g.loaded || g.live || !g.decoder) return false;
+    if (!g.loaded || g.live || !g.track->decoder) return false;
     if (on == g.playReverse) return true;
     double at = Position();
     {
@@ -1561,13 +1839,13 @@ bool Player::ReleaseScrub(bool toStandstill) {
         floor += 1.0;
     }
     double from = Position();
-    auto scrub = std::make_unique<Scrubber>(ScrubStyle::Tape, direction, top, g.sourceRate, g.outputRate, from,
+    auto scrub = std::make_unique<Scrubber>(ScrubStyle::Tape, direction, top, g.track->sourceRate, g.outputRate, from,
                                             g.scrubTiming,
                                             toStandstill ? Scrubber::Begin::WindDownToStop : Scrubber::Begin::WindDown,
                                             speed);
     SetScrubSound(g, *scrub);
     int chunk = 0;
-    if (direction < 0) chunk = static_cast<int>(g.sourceRate * std::clamp(speed * 0.125, 0.25, 2.0));
+    if (direction < 0) chunk = static_cast<int>(g.track->sourceRate * std::clamp(speed * 0.125, 0.25, 2.0));
     return Reposition(g, from, std::move(scrub), chunk, floor);
 }
 
@@ -1640,10 +1918,11 @@ void Player::SetScrubEndHandler(std::function<void()> handler) {
 void Player::SetTempo(float percent) {
     Engine& g = *m;
     const bool changed = percent != g.tempo && !g.live;
-    g.tempo = percent;
     {
         std::lock_guard<std::mutex> mix(g.mixMutex);
+        g.tempo = percent;
         if (g.processor && !g.live) g.processor->SetTempo(percent);
+        if (g.nextProcessor) g.nextProcessor->SetTempo(percent);
     }
     if (changed) RemakeAhead(*this);
 }
@@ -1651,10 +1930,11 @@ void Player::SetTempo(float percent) {
 void Player::SetPitch(float semitones) {
     Engine& g = *m;
     const bool changed = semitones != g.pitch;
-    g.pitch = semitones;
     {
         std::lock_guard<std::mutex> mix(g.mixMutex);
+        g.pitch = semitones;
         if (g.processor) g.processor->SetPitch(semitones);
+        if (g.nextProcessor) g.nextProcessor->SetPitch(semitones);
         if (g.scrub) SetScrubSound(g, *g.scrub);
     }
     if (changed) RemakeAhead(*this);
@@ -1663,10 +1943,11 @@ void Player::SetPitch(float semitones) {
 void Player::SetRate(float rate) {
     Engine& g = *m;
     const bool changed = rate != g.rate && !g.live;
-    g.rate = rate;
     {
         std::lock_guard<std::mutex> mix(g.mixMutex);
+        g.rate = rate;
         if (g.processor && !g.live) g.processor->SetRate(rate);
+        if (g.nextProcessor) g.nextProcessor->SetRate(rate);
         if (g.scrub) SetScrubSound(g, *g.scrub);
     }
     if (changed) RemakeAhead(*this);
@@ -1742,6 +2023,10 @@ void Player::SetEndHandler(std::function<void()> handler) {
     Engine& g = *m;
     g.endHandler = std::move(handler);
 }
+void Player::SetNextHandler(std::function<void()> handler) {
+    Engine& g = *m;
+    g.nextHandler = std::move(handler);
+}
 void Player::SetStreamTitleHandler(std::function<void()> handler) {
     Engine& g = *m;
     g.titleHandler = std::move(handler);
@@ -1766,6 +2051,11 @@ bool UsingDefaultDevice() { return DefaultPlayer().UsingDefaultDevice(); }
 int MixSampleRate() { return DefaultPlayer().MixSampleRate(); }
 bool Load(std::unique_ptr<Decoder> decoder, TempoAlgorithm algorithm) { return DefaultPlayer().Load(std::move(decoder), algorithm); }
 void Unload() { return DefaultPlayer().Unload(); }
+bool SetNext(std::unique_ptr<Decoder> decoder, TempoAlgorithm algorithm, float gain) { return DefaultPlayer().SetNext(std::move(decoder), algorithm, gain); }
+bool ClearNext() { return DefaultPlayer().ClearNext(); }
+bool AdvanceToNext() { return DefaultPlayer().AdvanceToNext(); }
+void SetTrackGain(float linear) { return DefaultPlayer().SetTrackGain(linear); }
+void SetNextHandler(std::function<void()> handler) { return DefaultPlayer().SetNextHandler(std::move(handler)); }
 bool IsLoaded() { return DefaultPlayer().IsLoaded(); }
 const Decoder* Current() { return DefaultPlayer().Current(); }
 bool EnsureDeviceRunning() { return DefaultPlayer().EnsureDeviceRunning(); }

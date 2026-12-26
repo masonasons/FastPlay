@@ -101,6 +101,17 @@ public:
         return m_segments.back().srcEnd;
     }
 
+    bool FrameAt(double seconds, uint64_t& frame) override {
+        std::lock_guard<std::mutex> lock(m_mapMutex);
+        for (const Segment& seg : m_segments) {
+            if (seg.srcEnd <= seconds) continue;
+            const double t = std::max(0.0, (seconds - seg.srcStart) / (seg.srcEnd - seg.srcStart));
+            frame = seg.outStart + static_cast<uint64_t>(std::llround(t * static_cast<double>(seg.outEnd - seg.outStart)));
+            return true;
+        }
+        return false;
+    }
+
     void SetTempo(float percent) override {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_tempo = percent;
@@ -324,6 +335,7 @@ class SpeedyProcessor : public ProcessorBase {
 public:
     using ProcessorBase::ProcessorBase;
     ~SpeedyProcessor() override { Destroy(); }
+    bool UpToDate() const override { return !m_sonic || m_nonlinear == g_speedyNonlinear; }
 
 protected:
     bool EngineCreate() override { return true; }
@@ -410,10 +422,12 @@ private:
 class SignalsmithProcessor : public ProcessorBase {
 public:
     using ProcessorBase::ProcessorBase;
+    bool UpToDate() const override { return m_preset < 0 || m_preset == g_ssPreset; }
 
 protected:
     bool EngineCreate() override {
-        if (g_ssPreset == 1) {
+        m_preset = g_ssPreset;
+        if (m_preset == 1) {
             m_stretcher.presetCheaper(kChannels, m_sampleRate);
         } else {
             m_stretcher.presetDefault(kChannels, m_sampleRate);
@@ -474,6 +488,7 @@ protected:
 
 private:
     signalsmith::stretch::SignalsmithStretch<float> m_stretcher;
+    int m_preset = -1;  // what it was made with (none yet)
     std::vector<std::vector<float>> m_channelIn, m_channelOut;
     std::vector<float*> m_inPtrs, m_outPtrs;
     std::vector<float> m_interleaved;

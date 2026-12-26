@@ -21,6 +21,8 @@ void LoadPlaybackState();
 // Per-file position tracking
 void SaveFilePosition(const std::wstring& filePath);
 double LoadFilePosition(const std::wstring& filePath);
+// ...for one not loaded, `length` seconds long
+double LoadFilePosition(const std::wstring& filePath, double length);
 
 // Seek amount cycling
 void CycleSeekAmount(int direction);

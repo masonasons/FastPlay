@@ -42,6 +42,12 @@ public:
     virtual int Fill(PcmSource& source, float* out, int frames, bool& ended) = 0;
     // Source seconds at output frame `played`, counted from the last Restart().
     virtual double PositionAt(uint64_t played) = 0;
+    // The output frame at which source time `seconds` begins (the inverse), once what
+    // comes after it has been produced; false until then.
+    virtual bool FrameAt(double seconds, uint64_t& frame) = 0;
+    // False if the algorithm's own settings have changed since it was made, so the
+    // next track should have a new one.
+    virtual bool UpToDate() const { return true; }
 
     // Tempo in percent, pitch in semitones, rate as a multiplier (speed and pitch).
     virtual void SetTempo(float percent) = 0;

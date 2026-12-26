@@ -22,7 +22,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <random>
+#include <thread>
 
 // Tag reading helpers (defined later in the file)
 static std::string GetMetadataTag(const char* tagName);
@@ -34,9 +36,9 @@ static std::string GetStreamTitle();
 // ---------------------------------------------------------------------------
 
 void UpdateOutputGain() {
-    // The volume curve (audio::VolumeGain), then ReplayGain
-    float gain = g_muted ? 0.0f : audio::VolumeGain(g_volume) * g_replayGainScale;
-    audio::SetGain(gain);
+    // The volume curve (audio::VolumeGain), and ReplayGain, which is the track's own
+    audio::SetGain(g_muted ? 0.0f : audio::VolumeGain(g_volume));
+    audio::SetTrackGain(g_replayGainScale);
 }
 
 // A live stream kept for rewinding: it can pause and seek within what is kept
@@ -45,14 +47,11 @@ static bool IsRewindable() {
     return g_isLiveStream && audio::LiveRange(start, live);
 }
 
-// Compute the linear ReplayGain multiplier for what was just loaded and store it
-// in g_replayGainScale. Reads REPLAYGAIN_TRACK_GAIN / REPLAYGAIN_ALBUM_GAIN (and
-// the matching _PEAK tags). 1.0 (no change) when disabled or when the file has no
+// The linear ReplayGain multiplier for a file. Reads REPLAYGAIN_TRACK_GAIN /
+// REPLAYGAIN_ALBUM_GAIN (and the matching _PEAK tags). 1.0 (no change) when disabled or when the file has no
 // gain tag, so untagged files and live streams play untouched.
-static void ComputeReplayGainScale() {
-    g_replayGainScale = 1.0f;
-    const audio::Decoder* decoder = audio::Current();
-    if (g_replayGainMode == 0 || !decoder) return;
+static float ReplayGainScale(const audio::Decoder* decoder) {
+    if (g_replayGainMode == 0 || !decoder) return 1.0f;
 
     std::string gainStr, peakStr;
     if (g_replayGainMode == 2) {
@@ -68,7 +67,7 @@ static void ComputeReplayGainScale() {
         peakStr = decoder->Tag("REPLAYGAIN_TRACK_PEAK");
     }
 
-    if (gainStr.empty()) return;  // No ReplayGain info: leave the file untouched.
+    if (gainStr.empty()) return 1.0f;  // No ReplayGain info: leave the file untouched.
 
     // Tag values look like "-6.48 dB"; strtod reads the leading number and stops at the space.
     float gainDb = static_cast<float>(strtod(gainStr.c_str(), nullptr));
@@ -84,7 +83,12 @@ static void ComputeReplayGainScale() {
         }
     }
 
-    if (scale > 0.0f) g_replayGainScale = scale;
+    return scale > 0.0f ? scale : 1.0f;
+}
+
+// ...for what is loaded, kept in g_replayGainScale
+static void ComputeReplayGainScale() {
+    g_replayGainScale = ReplayGainScale(audio::Current());
 }
 
 // ---------------------------------------------------------------------------
@@ -141,6 +145,7 @@ void SelectAudioDevice(int deviceIndex) {
 void ApplyMidiSettings() {}
 
 static void JumpTo(double seconds);
+static void OnNextHeard();  // (gapless playback, below)
 
 // The track has played to its end: the next one, playing or not. Played in
 // reverse, its start: forward again from there, paused.
@@ -168,6 +173,7 @@ static void ScrubWoundDown();
 // Start the audio engine on the saved device (or the default)
 bool InitAudio() {
     audio::SetEndHandler(OnTrackEnd);
+    audio::SetNextHandler(OnNextHeard);
     audio::SetStreamTitleHandler([]() {
         AnnounceStreamMetadata();
         UpdateWindowTitle();
@@ -258,7 +264,10 @@ void SaveCurrentPosition() {
     if (!g_loadedPath.empty() && !g_isLiveStream) SaveFilePosition(g_loadedPath);
 }
 
+static void ForgetNext();  // (gapless playback, below)
+
 static void UnloadCurrent() {
+    ForgetNext();  // the engine lets it go with what is loaded
     SaveCurrentPosition();
     g_loadedPath.clear();
 	g_loadedMetadata = TrackMetadata();
@@ -305,6 +314,21 @@ static bool StartDecoder(std::unique_ptr<audio::Decoder> decoder, const wchar_t*
     return true;
 }
 
+// Open a URL. If it can't be opened, it may redirect somewhere FFmpeg won't follow
+// (an https podcast enclosure that redirects to http): the redirect chain is
+// resolved here and the final URL tried.
+static std::unique_ptr<audio::Decoder> OpenUrl(const std::wstring& url, std::wstring& error) {
+    std::unique_ptr<audio::Decoder> decoder = audio::OpenDecoder(url, error);
+    if (!decoder) {
+        std::wstring finalUrl = ResolveHttpRedirects(url);
+        if (finalUrl != url) {
+            std::wstring retryError;
+            decoder = audio::OpenDecoder(finalUrl, retryError);
+        }
+    }
+    return decoder;
+}
+
 // Load and play a URL stream
 bool LoadURL(const wchar_t* url) {
     g_isLoading = true;
@@ -317,19 +341,7 @@ bool LoadURL(const wchar_t* url) {
     std::wstring resolvedUrl = ResolvePlaylistUrl(url);
 
     std::wstring error;
-    std::unique_ptr<audio::Decoder> decoder = audio::OpenDecoder(resolvedUrl, error);
-
-    // If it couldn't be opened, the URL may redirect somewhere FFmpeg won't follow
-    // (an https podcast enclosure that redirects to http). Resolve the redirect
-    // chain ourselves and try the final URL.
-    if (!decoder) {
-        std::wstring finalUrl = ResolveHttpRedirects(resolvedUrl);
-        if (finalUrl != resolvedUrl) {
-            std::wstring retryError;
-            decoder = audio::OpenDecoder(finalUrl, retryError);
-        }
-    }
-
+    std::unique_ptr<audio::Decoder> decoder = OpenUrl(resolvedUrl, error);
     if (!decoder) {
         g_isLoading = false;
         // Show a shortened URL in the message
@@ -384,6 +396,8 @@ bool IsPlaying() {
 }
 
 void KeepPlaceSaved() {
+    KeepNextReady();
+
     static bool wasPlaying = false;
     static std::chrono::steady_clock::time_point lastSave;
     static size_t savedPlaylist = 0;  // a hash of the playlist last saved whole
@@ -906,11 +920,14 @@ void ToggleMute() {
     UpdateStatusBar();
 }
 
+static bool DropNext();  // (gapless playback, below)
+
 // Recompute ReplayGain for the current track and apply it at once, so changing
 // the ReplayGain options takes effect without restarting the track.
 void RefreshReplayGain() {
     ComputeReplayGainScale();
     UpdateOutputGain();
+    DropNext();  // it was given its gain as it was: opened again
 }
 
 // Speak elapsed time
@@ -946,13 +963,36 @@ void SpeakTotal() {
 static std::vector<int> g_shuffleOrder;   // permutation of playlist indices
 static int g_shufflePos = -1;             // index of the current track within g_shuffleOrder
 static bool g_shuffleAdvance = false;     // set by Next/PrevTrack so PlayTrack keeps the current order
+static std::vector<int> g_nextShuffleOrder;  // the cycle after this one, once looked ahead into
 
 // Discard the current shuffle order so the next advance builds a fresh one.
 // Called when shuffle is toggled on and when a new playlist/selection loads,
 // so a fresh random order is produced instead of replaying the last one.
 void ResetShuffleOrder() {
     g_shuffleOrder.clear();
+    g_nextShuffleOrder.clear();
     g_shufflePos = -1;
+}
+
+// Say what is playing now, if that setting is on
+static void AnnounceTrack() {
+    if (!g_speechTrackChange) return;
+    // For streams, announce the stream title; for files, announce title or filename
+    std::string streamTitle = GetStreamTitle();
+    if (!streamTitle.empty()) {
+        Speak(streamTitle);
+        return;
+    }
+    std::string title = GetMetadataTag("TITLE");
+    std::string artist = GetMetadataTag("ARTIST");
+    if (!title.empty() && !artist.empty()) {
+        Speak(artist + " - " + title);
+    } else if (!title.empty()) {
+        Speak(title);
+    } else {
+        // Fall back to filename
+        Speak(WideToUtf8(GetTrackName(g_playlist[g_currentTrack])));
+    }
 }
 
 // Play a specific track by index
@@ -1004,33 +1044,17 @@ void PlayTrack(int index, bool autoPlay) {
         NotifyPlaylistTrackChanged();
     }
 
-    // Announce track change if setting is enabled
-    if (loadedSuccessfully && g_speechTrackChange) {
-        // For streams, announce the stream title; for files, announce title or filename
-        std::string streamTitle = GetStreamTitle();
-        if (!streamTitle.empty()) {
-            Speak(streamTitle);
-        } else {
-            std::string title = GetMetadataTag("TITLE");
-            std::string artist = GetMetadataTag("ARTIST");
-            if (!title.empty() && !artist.empty()) {
-                Speak(artist + " - " + title);
-            } else if (!title.empty()) {
-                Speak(title);
-            } else {
-                // Fall back to filename
-                Speak(WideToUtf8(GetTrackName(g_playlist[g_currentTrack])));
-            }
-        }
-    }
+    if (loadedSuccessfully) AnnounceTrack();
 
     g_isBusy = false;
+    KeepNextReady();  // a short track is near its end already
 }
 
 // Build a fresh Fisher-Yates shuffle of the current playlist. If startIndex is a
 // valid index it is moved to the front so the currently-playing track stays put.
 static void BuildShuffleOrder(int startIndex) {
     int n = static_cast<int>(g_playlist.size());
+    g_nextShuffleOrder.clear();
     g_shuffleOrder.resize(n);
     for (int i = 0; i < n; i++) g_shuffleOrder[i] = i;
     for (int i = n - 1; i > 0; i--) {
@@ -1064,52 +1088,180 @@ static void SyncShufflePos() {
     }
 }
 
+// The track that follows the current one (repeat and shuffle considered), or -1 at
+// the end of the playlist. `advance`: moves the shuffle on to it; otherwise only a
+// look ahead, which advancing then keeps to.
+static int NextIndex(bool advance) {
+    const int n = static_cast<int>(g_playlist.size());
+    if (n == 0) return -1;
+    // Repeat one: the current track again
+    if (g_repeatMode == 1 && g_currentTrack >= 0 && g_currentTrack < n) return g_currentTrack;
+
+    if (g_shuffle && n > 1) {
+        SyncShufflePos();
+        if (g_shufflePos + 1 < n) {
+            const int next = g_shuffleOrder[g_shufflePos + 1];
+            if (advance) g_shufflePos++;
+            return next;
+        }
+        if (g_repeatMode != 2) return -1;
+        // Whole playlist has played - reshuffle for the next cycle.
+        if (static_cast<int>(g_nextShuffleOrder.size()) != n || g_nextShuffleOrder[0] == g_currentTrack) {
+            const std::vector<int> order = g_shuffleOrder;
+            const int pos = g_shufflePos;
+            BuildShuffleOrder(-1);
+            // Avoid repeating the just-played track as the first of the new cycle.
+            if (g_shuffleOrder[0] == g_currentTrack) std::swap(g_shuffleOrder[0], g_shuffleOrder[n - 1]);
+            g_nextShuffleOrder = g_shuffleOrder;
+            g_shuffleOrder = order;
+            g_shufflePos = pos;
+        }
+        const int next = g_nextShuffleOrder[0];
+        if (advance) {
+            g_shuffleOrder = std::move(g_nextShuffleOrder);
+            g_nextShuffleOrder.clear();
+            g_shufflePos = 0;
+        }
+        return next;
+    }
+
+    if (g_currentTrack + 1 < n) return g_currentTrack + 1;
+    return g_repeatMode == 2 ? 0 : -1;  // Repeat all: wrap to start
+}
+
 // Play next track
 void NextTrack(bool autoPlay) {
     if (g_playlist.empty() || g_isBusy) return;
 
-    // Repeat one: restart current track
-    if (g_repeatMode == 1 && g_currentTrack >= 0 && g_currentTrack < static_cast<int>(g_playlist.size())) {
-        g_shuffleAdvance = true;
-        PlayTrack(g_currentTrack, autoPlay);
+    int next = NextIndex(true);
+    if (next < 0) {
+        // End of playlist - stop
+        Stop();
         return;
-    }
-
-    int next;
-    if (g_shuffle && g_playlist.size() > 1) {
-        int n = static_cast<int>(g_playlist.size());
-        SyncShufflePos();
-        g_shufflePos++;
-        if (g_shufflePos >= n) {
-            // Whole playlist has played - reshuffle for the next cycle.
-            if (g_repeatMode == 2) {
-                int last = g_currentTrack;
-                BuildShuffleOrder(-1);
-                // Avoid repeating the just-played track as the first of the new cycle.
-                if (n > 1 && g_shuffleOrder[0] == last) std::swap(g_shuffleOrder[0], g_shuffleOrder[n - 1]);
-                g_shufflePos = 0;
-            } else {
-                // End of playlist - stop.
-                Stop();
-                return;
-            }
-        }
-        next = g_shuffleOrder[g_shufflePos];
-    } else {
-        next = g_currentTrack + 1;
-        if (next >= static_cast<int>(g_playlist.size())) {
-            // Repeat all: wrap to start
-            if (g_repeatMode == 2) {
-                next = 0;
-            } else {
-                // End of playlist - stop
-                Stop();
-                return;
-            }
-        }
     }
     g_shuffleAdvance = true;
     PlayTrack(next, autoPlay);
+}
+
+// ---------------------------------------------------------------------------
+// Gapless playback: the track that follows is opened as the current one nears its
+// end, on a thread of its own (a server or a sleeping disk takes a while), and
+// given to the engine, which plays straight on into it. Once it is heard it becomes
+// the current track here. Whatever can't be done this way (a live stream, a file
+// that carries on from a remembered position) is loaded at the end as before.
+// ---------------------------------------------------------------------------
+
+// This long before the end, at the speed it plays
+static const double kOpenNextSeconds = 20.0;
+
+struct NextTrackState {
+    std::wstring path;  // empty: none
+    int index = -1;     // in the playlist
+    int request = 0;    // counts what was opened, so one no longer wanted is known
+};
+static NextTrackState g_next;
+
+static void ForgetNext() {
+    g_next.path.clear();
+    g_next.request++;
+}
+
+// False if it is already heard (OnNextHeard() is on its way)
+static bool DropNext() {
+    if (!audio::ClearNext()) return false;
+    ForgetNext();
+    return true;
+}
+
+// MIDI is left out: through a MIDI port there is no audio to join (the notes go out
+// as the file is played), and the SoundFont settings are the UI thread's.
+static bool CanFollow(const std::wstring& path) {
+    size_t dot = path.find_last_of(L'.');
+    if (IsURL(path.c_str())) return !IsPlaylistUrl(path);  // a list of streams, likely live ones
+    if (dot == std::wstring::npos) return true;
+    for (const wchar_t* ext : {L".mid", L".midi", L".kar", L".rmi", L".smf", L".xmi", L".mus", L".hmi", L".hmp",
+                               L".mids", L".xmf", L".mxmf"}) {
+        if (WStrICmp(path.c_str() + dot, ext) == 0) return false;
+    }
+    return true;
+}
+
+// Opened, back on the UI thread
+static void NextOpened(int request, std::unique_ptr<audio::Decoder> decoder) {
+    if (request != g_next.request || g_next.path.empty()) return;  // no longer wanted
+    // (Left as the next one if it can't follow, so it isn't opened again and again)
+    if (!decoder || decoder->IsLive()) return;
+    if (LoadFilePosition(g_next.path, decoder->Length()) > 0) return;
+    const float gain = ReplayGainScale(decoder.get());
+    audio::SetNext(std::move(decoder), static_cast<TempoAlgorithm>(g_tempoAlgorithm), gain);
+}
+
+void KeepNextReady() {
+    if (g_isBusy || g_isLoading || !audio::IsLoaded() || audio::IsScrubbing()) return;
+
+    // What follows, if anything is to follow by itself. (The playlist may have been
+    // replaced under what is playing.)
+    int index = -1;
+    if (!g_isLiveStream && (g_autoAdvance || g_repeatMode != 0) && !audio::IsReverse() && g_currentTrack >= 0 &&
+        g_currentTrack < static_cast<int>(g_playlist.size()) && g_playlist[g_currentTrack] == g_loadedPath) {
+        index = NextIndex(false);
+        if (index >= 0 && !CanFollow(g_playlist[index])) index = -1;
+    }
+    if (!g_next.path.empty()) {
+        if (index >= 0 && g_playlist[index] == g_next.path) {
+            g_next.index = index;
+            return;
+        }
+        if (!DropNext()) return;
+    }
+    if (index < 0) return;
+
+    const double length = audio::Length();
+    const double speed = std::max(1.0, (100.0 + g_tempo) / 100.0 * g_rate);
+    if (length <= 0 || length - audio::Position() > kOpenNextSeconds * speed) return;
+
+    g_next.path = g_playlist[index];
+    g_next.index = index;
+    const int request = ++g_next.request;
+    std::thread([path = g_next.path, request]() {
+        std::wstring error;
+        auto decoder = std::make_shared<std::unique_ptr<audio::Decoder>>(
+            IsURL(path.c_str()) ? OpenUrl(path, error) : audio::OpenDecoder(path, error));
+        RunOnUiThread([decoder, request]() { NextOpened(request, std::move(*decoder)); });
+    }).detach();
+}
+
+// The engine has gone on into the next track: it is the current one now
+static void OnNextHeard() {
+    if (g_next.path.empty()) return;
+    SaveCurrentPosition();  // the last one's, played to its end
+    if (!audio::AdvanceToNext()) return;  // sought back since: it will come again
+    const std::wstring path = g_next.path;
+    const int count = static_cast<int>(g_playlist.size());
+    int index = NextIndex(true);
+    if (index < 0 || g_playlist[index] != path) index = g_next.index;
+    // (Moved in the playlist, or gone from it, in the last moment)
+    if (index >= count || g_playlist[index] != path) {
+        auto it = std::find(g_playlist.begin(), g_playlist.end(), path);
+        index = it != g_playlist.end() ? static_cast<int>(it - g_playlist.begin()) : std::min(g_currentTrack, count - 1);
+    }
+    ForgetNext();
+    g_currentTrack = index;
+
+    // As loading it does, but for the effects, which play on through
+    g_loadedPath = path;
+    g_loadedMetadata = GetTrackMetadata(path);
+    const audio::Decoder* decoder = audio::Current();
+    g_currentBitrate = decoder ? decoder->Bitrate() : 0;
+    ComputeReplayGainScale();
+    UpdateOutputGain();
+    ReadChapters(path.c_str());
+    AddToRecentFiles(path);
+    UpdateWindowTitle();
+    UpdateStatusBar();
+    NotifyPlaylistTrackChanged();
+    if (g_currentTrack >= 0) AnnounceTrack();
+    KeepNextReady();
 }
 
 // Cycle repeat mode: off -> repeat one -> repeat all -> off

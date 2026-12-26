@@ -150,6 +150,22 @@ bool IsLoaded();
 // The loaded decoder, for its tags and format (null when nothing is loaded).
 const Decoder* Current();
 
+// Gapless playback: `decoder` follows the one loaded, without a gap, when that has
+// played to its end (forward: in reverse the end is the start, and nothing follows).
+// Its tags and position are not the ones reported yet: when it starts to be heard the
+// next handler is called, on the UI thread, and AdvanceToNext() then makes it the
+// one loaded, playing on. The end handler is not called for a track that is
+// followed, unless the next could not be read in time. `gain` is its SetTrackGain().
+// Replaces any next set before. False (and nothing follows) for a live stream or
+// after one, or if the last one set is already heard.
+bool SetNext(std::unique_ptr<Decoder> decoder, TempoAlgorithm algorithm, float gain);
+// Nothing follows after all. False if it is already heard: the next handler is on
+// its way.
+bool ClearNext();
+// False if the next is not being heard after all (a seek back since)
+bool AdvanceToNext();
+void SetNextHandler(std::function<void()> handler);
+
 void Play();
 void Pause();
 // Silent and marked stopped (the player seeks back to the start)
@@ -232,8 +248,10 @@ void SetTempo(float percent);
 void SetPitch(float semitones);
 void SetRate(float rate);
 
-// The output gain (volume, ReplayGain and mute together), applied last.
+// The output gain (volume and mute together), applied last.
 void SetGain(float linear);
+// The gain of the track loaded alone (ReplayGain), on top of it. Load() puts it back to 1.
+void SetTrackGain(float linear);
 
 // FastPlay's volume curve: the linear gain for a volume (1 is 100%). Up to 100%
 // the fifth power, so the low volumes are quiet (50% is -30 dB, 20% is -70 dB);
@@ -309,6 +327,9 @@ public:
     void Unload();
     bool IsLoaded();
     const Decoder* Current();
+    bool SetNext(std::unique_ptr<Decoder> decoder, TempoAlgorithm algorithm, float gain);
+    bool ClearNext();
+    bool AdvanceToNext();
     void Play();
     void Pause();
     void Stop();
@@ -337,6 +358,7 @@ public:
     void SetPitch(float semitones);
     void SetRate(float rate);
     void SetGain(float linear);
+    void SetTrackGain(float linear);
     void SetSmoothTransitions(bool smooth);
     int AddDsp(DspProc proc, void* user, int priority);
     void RemoveDsp(int id);
@@ -349,6 +371,7 @@ public:
 
     // Called on the UI thread (for the library, its event thread)
     void SetEndHandler(std::function<void()> handler);
+    void SetNextHandler(std::function<void()> handler);
     void SetStreamTitleHandler(std::function<void()> handler);
 
     struct Impl;

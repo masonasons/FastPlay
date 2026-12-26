@@ -30,6 +30,7 @@ extern "C" {
 #include <atomic>
 #include <cctype>
 #include <cwctype>
+#include <cstdio>
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
@@ -284,6 +285,7 @@ public:
         m_nominalBitrate = static_cast<int>((stream->codecpar->bit_rate > 0 ? stream->codecpar->bit_rate
                                                                             : m_format->bit_rate) / 1000);
         ReadInfo();
+        FindAudioEnd(stream);
 
         const int keep = g_liveRewindSeconds.load();
         if (m_live && keep > 0) {
@@ -507,6 +509,30 @@ private:
         auto st = m_tags.find("STREAMTITLE");
         if (st != m_tags.end()) m_streamTitle = st->second;
         PollIcyLocked();
+    }
+
+    // AAC in an MP4 file is padded with silence to a whole number of frames, which
+    // FFmpeg decodes with the rest (as it does not for MP3, Opus or Vorbis): where the
+    // audio really ends, so the next track can follow without a gap. iTunes' own tag
+    // says, " 00000000 00000840 000001CA 00000000003F31F6 ...", the last being how many
+    // samples there are; otherwise the file's duration does.
+    void FindAudioEnd(AVStream* stream) {
+        if (stream->codecpar->codec_id != AV_CODEC_ID_AAC || !strstr(m_format->iformat->name, "mp4")) return;
+        const int count = avformat_index_get_entries_count(stream);
+        const AVIndexEntry* last = count > 0 ? avformat_index_get_entry(stream, count - 1) : nullptr;
+        if (!last) return;
+        const int64_t first = stream->start_time != AV_NOPTS_VALUE ? stream->start_time : 0;
+        int64_t end = stream->duration != AV_NOPTS_VALUE ? stream->duration : 0;
+        auto tag = m_tags.find("ITUNSMPB");
+        unsigned long long samples = 0;
+        if (tag != m_tags.end() && sscanf(tag->second.c_str(), " %*x %*x %*x %llx", &samples) == 1 && samples > 0) {
+            end = first + av_rescale_q(static_cast<int64_t>(samples), AVRational{1, m_rate}, stream->time_base);
+        }
+        // Only ever padding: a file whose header says it ends sooner than that is wrong
+        const int64_t most = av_rescale_q(3 * 1024, AVRational{1, m_rate}, stream->time_base);
+        if (end <= first || end > last->timestamp + most || last->timestamp - end > most) return;
+        m_endTimestamp = end;
+        m_length = (end - first) * av_q2d(stream->time_base);
     }
 
     // A Shoutcast stream's title comes with the audio; see if it changed.
@@ -739,6 +765,14 @@ private:
                               frame->nb_samples);
         if (got <= 0) return;
 
+        // Up to where the audio ends, without the padding after it
+        if (m_endTimestamp > 0 && frame->best_effort_timestamp != AV_NOPTS_VALUE) {
+            const int64_t left = av_rescale_q(m_endTimestamp - frame->best_effort_timestamp,
+                                              m_timeBase, AVRational{1, m_rate});
+            if (left <= 0) return;
+            got = static_cast<int>(std::min<int64_t>(got, left));
+        }
+
         // Where this frame starts, to drop what precedes a seek's target
         int skip = 0;
         if (m_skipUntil >= 0) {
@@ -786,6 +820,7 @@ private:
     bool m_flushing = false;
     double m_skipUntil = -1;
     double m_startTime = 0;
+    int64_t m_endTimestamp = 0;  // where the audio ends, in the stream's time (0: where the file does)
 
     double m_length = 0;
     bool m_live = false;

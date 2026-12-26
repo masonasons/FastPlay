@@ -914,9 +914,11 @@ void SaveFilePosition(const std::wstring& filePath) {
 
 // Load saved position for a specific file (returns 0 if none or file too short)
 double LoadFilePosition(const std::wstring& filePath) {
-    if (g_rememberPosMinutes == 0 || !audio::IsLoaded()) return 0.0;
+    return audio::IsLoaded() ? LoadFilePosition(filePath, audio::Length()) : 0.0;
+}
 
-    double length = audio::Length();
+double LoadFilePosition(const std::wstring& filePath, double length) {
+    if (g_rememberPosMinutes == 0) return 0.0;
 
     // Only load if file is longer than threshold
     if (length < g_rememberPosMinutes * 60.0) return 0.0;

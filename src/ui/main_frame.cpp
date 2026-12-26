@@ -133,7 +133,10 @@ MainFrame::MainFrame()
     Bind(wxEVT_HOTKEY, &MainFrame::OnHotkey, this);
 #endif
 
-    m_titleTimer.Bind(wxEVT_TIMER, [](wxTimerEvent&) { UpdateStatusBar(); });
+    m_titleTimer.Bind(wxEVT_TIMER, [](wxTimerEvent&) {
+        KeepNextReady();
+        UpdateStatusBar();
+    });
     m_schedulerTimer.Bind(wxEVT_TIMER, [](wxTimerEvent&) { CheckScheduledEvents(); });
     m_batchTimer.Bind(wxEVT_TIMER, &MainFrame::OnBatchTimer, this);
     m_durationTimer.Bind(wxEVT_TIMER, [](wxTimerEvent&) { HandleScheduledDurationEnd(); });
