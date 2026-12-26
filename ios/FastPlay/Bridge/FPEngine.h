@@ -120,6 +120,8 @@ typedef NS_ENUM(NSInteger, FPSeekMode) {
 @property (nonatomic, readonly) BOOL reverse;
 // Somewhere at random in the file, said as a time. Not for live streams.
 - (void)jumpToRandomPoint;
+/// Near the end of the file, as far before it as the settings say
+- (void)jumpToEnd;
 
 // ---- Recording --------------------------------------------------------------
 // Records what is playing, as it is heard, into the Recordings folder of

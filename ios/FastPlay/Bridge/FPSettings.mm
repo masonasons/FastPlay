@@ -68,6 +68,8 @@ const std::map<std::string, Option>& Options() {
         {"repeatMode", Plain(g_repeatMode)},
         {"rewindOnPauseMs", {[]() { return static_cast<double>(g_rewindOnPauseMs); },
                              [](double v) { g_rewindOnPauseMs = std::max(0, static_cast<int>(v)); }}},
+        {"endJumpSeconds", {[]() { return static_cast<double>(g_endJumpSeconds); },
+                            [](double v) { g_endJumpSeconds = std::clamp(static_cast<int>(v), 0, kMaxEndJumpSeconds); }}},
         {"volumeStepPercent", {[]() { return static_cast<double>(static_cast<int>(g_volumeStep * 100 + 0.5f)); },
                                [](double v) { g_volumeStep = static_cast<float>(v) / 100.0f; }}},
         {"replayGainMode", Plain(g_replayGainMode, []() { RefreshReplayGain(); })},

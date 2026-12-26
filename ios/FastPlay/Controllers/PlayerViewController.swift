@@ -36,6 +36,7 @@ final class PlayerViewController: UIViewController {
     private let nextButton = UIButton(type: .system)
     private let recordButton = UIButton(type: .system)
     private let randomButton = UIButton(type: .system)
+    private let endButton = UIButton(type: .system)
     private let reverseButton = UIButton(type: .system)
     private let modeControl = UISegmentedControl(items: ["Sliders", "Touch"])
 
@@ -126,7 +127,12 @@ final class PlayerViewController: UIViewController {
         reverseButton.setImage(UIImage(systemName: "arrow.uturn.backward"), for: .normal)
         reverseButton.addAction(UIAction { [weak self] _ in self?.engine.toggleReverse() }, for: .touchUpInside)
         reverseButton.accessibilityHint = "Plays the file backward from here, or forward again"
-        let oddments = UIStackView(arrangedSubviews: [randomButton, reverseButton])
+        endButton.setTitle("End", for: .normal)
+        endButton.setImage(UIImage(systemName: "forward.end"), for: .normal)
+        endButton.addAction(UIAction { [weak self] _ in self?.engine.jumpToEnd() }, for: .touchUpInside)
+        endButton.accessibilityLabel = "Jump to End"
+        endButton.accessibilityHint = "Goes to just before the end of the file"
+        let oddments = UIStackView(arrangedSubviews: [randomButton, reverseButton, endButton])
         oddments.axis = .horizontal
         oddments.distribution = .fillEqually
 
@@ -357,6 +363,7 @@ final class PlayerViewController: UIViewController {
 
         let seekable = loaded && !engine.live
         randomButton.isEnabled = seekable
+        endButton.isEnabled = seekable
         let reverse = engine.reverse
         reverseButton.isEnabled = seekable
         reverseButton.isSelected = reverse

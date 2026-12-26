@@ -118,6 +118,7 @@ void RunCommand(int command, int param) {
         case IDM_PLAY_SEEKBACK: SeekStep(-1); break;
         case IDM_PLAY_SEEKFWD: SeekStep(1); break;
         case IDM_PLAY_BEGINNING: SeekToPosition(0); break;
+        case IDM_PLAY_END: JumpToEnd(); break;
         case IDM_SEEK_DECREASE: ChangeSeekUnit(-1); break;
         case IDM_SEEK_INCREASE: ChangeSeekUnit(1); break;
         case IDM_SEEK_MODE: CycleSeekMode(); break;
@@ -408,6 +409,11 @@ JNI(void, toggleReverse)(JNIEnv*, jclass) {
 }
 
 JNI(jboolean, reverse)(JNIEnv*, jclass) { return audio::IsReverse() ? JNI_TRUE : JNI_FALSE; }
+
+JNI(void, jumpToEnd)(JNIEnv*, jclass) {
+    JumpToEnd();
+    PostStateChange();
+}
 
 JNI(void, jumpToRandomPoint)(JNIEnv*, jclass) {
     JumpToRandomPoint();

@@ -150,6 +150,7 @@ private:
     wxCheckBox* m_multiInstance = nullptr;
     wxCheckBox* m_registerFileTypes = nullptr;
     wxTextCtrl* m_rewindOnPause = nullptr;
+    wxTextCtrl* m_endJump = nullptr;
     wxChoice* m_volumeStep = nullptr;
     wxChoice* m_replayGainMode = nullptr;
     wxTextCtrl* m_replayGainPreamp = nullptr;
@@ -425,6 +426,9 @@ void OptionsDialog::BuildPlaybackPage(wxNotebook* book) {
     m_rewindOnPause = AddEdit(page, AddRow(sizer), "Re&wind on pause (ms):",
                               wxString::Format("%u", static_cast<unsigned>(g_rewindOnPauseMs)), 60);
     SetDigitsOnly(m_rewindOnPause);
+    m_endJump = AddEdit(page, AddRow(sizer), "End &key goes to this many seconds before the end:",
+                        wxString::Format("%d", g_endJumpSeconds), 60);
+    SetDigitsOnly(m_endJump);
 
     // Populate volume step combo box
     {
@@ -1151,6 +1155,13 @@ void OptionsDialog::OnOK(wxCommandEvent&) {
         if (!m_rewindOnPause->GetValue().ToUInt(&rewind)) rewind = 0;
         g_rewindOnPauseMs = static_cast<int>(rewind);
         if (g_rewindOnPauseMs < 0) g_rewindOnPauseMs = 0;
+    }
+    {
+        // Left empty, it stays as it was
+        unsigned int seconds = 0;
+        if (m_endJump->GetValue().ToUInt(&seconds)) {
+            g_endJumpSeconds = static_cast<int>(std::min<unsigned int>(seconds, kMaxEndJumpSeconds));
+        }
     }
 
     // Get download settings

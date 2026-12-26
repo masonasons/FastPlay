@@ -72,6 +72,7 @@ object Native {
     @JvmStatic external fun toggleReverse()
     @JvmStatic external fun reverse(): Boolean
     @JvmStatic external fun jumpToRandomPoint()
+    @JvmStatic external fun jumpToEnd()
     @JvmStatic external fun toggleRecording()
     @JvmStatic external fun recording(): Boolean
 

@@ -33,6 +33,8 @@ void LoadSettings() {
 
     g_rewindOnPauseMs = IniGetInt(L"Playback", L"RewindOnPauseMs", 0, g_configPath.c_str());
     if (g_rewindOnPauseMs < 0) g_rewindOnPauseMs = 0;
+    g_endJumpSeconds = std::clamp(static_cast<int>(IniGetInt(L"Playback", L"EndJumpSeconds", 5, g_configPath.c_str())),
+                                  0, kMaxEndJumpSeconds);
 
     g_allowAmplify = IniGetInt(L"Playback", L"AllowAmplify", 0, g_configPath.c_str()) != 0;
     g_rememberState = IniGetInt(L"Playback", L"RememberState", 0, g_configPath.c_str()) != 0;
@@ -454,6 +456,8 @@ void SaveSettings() {
 
     swprintf(buf, 32, L"%d", g_rewindOnPauseMs);
     IniWriteString(L"Playback", L"RewindOnPauseMs", buf, g_configPath.c_str());
+    swprintf(buf, 32, L"%d", g_endJumpSeconds);
+    IniWriteString(L"Playback", L"EndJumpSeconds", buf, g_configPath.c_str());
 
     IniWriteString(L"Playback", L"AllowAmplify", g_allowAmplify ? L"1" : L"0", g_configPath.c_str());
     IniWriteString(L"Playback", L"RememberState", g_rememberState ? L"1" : L"0", g_configPath.c_str());

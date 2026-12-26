@@ -592,6 +592,11 @@ NSString* MoveSettingsToThisContainer() {
     PostStateChange();
 }
 
+- (void)jumpToEnd {
+    JumpToEnd();
+    PostStateChange();
+}
+
 // ---- Recording --------------------------------------------------------------
 
 - (void)toggleRecording {
@@ -837,6 +842,7 @@ NSString* MoveSettingsToThisContainer() {
         case IDM_PLAY_SEEKBACK: [self seekStep:-1]; break;
         case IDM_PLAY_SEEKFWD: [self seekStep:1]; break;
         case IDM_PLAY_BEGINNING: SeekToPosition(0); break;
+        case IDM_PLAY_END: JumpToEnd(); break;
         case IDM_SEEK_DECREASE: [self changeSeekUnit:-1]; break;
         case IDM_SEEK_INCREASE: [self changeSeekUnit:1]; break;
         case IDM_SEEK_MODE: CycleSeekMode(); break;

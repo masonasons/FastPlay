@@ -62,6 +62,8 @@ extern bool g_isBusy;
 extern int g_selectedDevice;
 extern std::wstring g_selectedDeviceName;  // Device name for persistent storage
 extern int g_rewindOnPauseMs;
+extern int g_endJumpSeconds;  // how far before the end of the file End goes
+constexpr int kMaxEndJumpSeconds = 3600;
 extern bool g_allowAmplify;
 extern bool g_rememberState;
 extern int g_rememberPosMinutes;

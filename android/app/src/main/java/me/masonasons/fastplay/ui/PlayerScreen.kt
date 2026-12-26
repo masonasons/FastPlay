@@ -59,6 +59,7 @@ class PlayerScreen : Screen() {
     private lateinit var nextButton: ImageButton
     private lateinit var recordButton: MaterialButton
     private lateinit var randomButton: MaterialButton
+    private lateinit var endButton: MaterialButton
     private lateinit var reverseButton: MaterialButton
     private lateinit var modeControl: MaterialButtonToggleGroup
     private lateinit var seekRow: AdjustableRow
@@ -171,8 +172,15 @@ class PlayerScreen : Screen() {
             setOnClickListener { Engine.toggleReverse() }
             hint("Plays the file backward from here, or forward again")
         }
+        endButton = MaterialButton(context, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "End"
+            contentDescription = "Jump to End"
+            setIconResource(R.drawable.ic_fast_forward)
+            setOnClickListener { Engine.jumpToEnd() }
+            hint("Goes to just before the end of the file")
+        }
         val oddments = LinearLayout(context).apply {
-            for (button in listOf(randomButton, reverseButton)) {
+            for (button in listOf(randomButton, reverseButton, endButton)) {
                 addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
         }
@@ -397,6 +405,7 @@ class PlayerScreen : Screen() {
 
         val seekable = loaded && !Engine.live
         randomButton.isEnabled = seekable
+        endButton.isEnabled = seekable
         reverseButton.isEnabled = seekable
         reverseButton.isChecked = Engine.reverse
 

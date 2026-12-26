@@ -37,6 +37,9 @@ void GoLive();
 void ToggleReverse();
 // Somewhere at random in the file, said as a time. Not for live streams.
 void JumpToRandomPoint();
+// Near the end of the file, g_endJumpSeconds before it (its start if it is shorter
+// than that). A live stream kept for rewinding goes back to live.
+void JumpToEnd();
 // Whether live streams opened from now on are kept for rewinding (the settings)
 void ApplyLiveRewindSetting();
 double GetCurrentPosition();

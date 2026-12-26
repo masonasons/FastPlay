@@ -179,6 +179,7 @@ class SettingsScreen : SettingsPageScreen("Settings", {
                         toggle("Shuffle", "shuffle"),
                         choice("Repeat", "repeatMode", listOf("Off" to 0.0, "One" to 1.0, "All" to 2.0)),
                         number("Rewind on Pause", "rewindOnPauseMs", "ms", 0.0..60000.0),
+                        number("Jump to End Stops Before the End by", "endJumpSeconds", "seconds", 0.0..3600.0),
                         choice("Volume Step", "volumeStepPercent", listOf(1, 2, 5, 10, 15, 20, 25).map { "$it%" to it.toDouble() }),
                     )),
                     SettingSection("ReplayGain", "Evens out loudness from the gain saved in a file's tags.", listOf(

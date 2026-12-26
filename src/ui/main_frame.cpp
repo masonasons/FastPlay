@@ -250,6 +250,7 @@ void MainFrame::BuildMenuBar() {
     play->Append(IDM_PLAY_SEEKFWD, "Seek &Forward\tRight");
     play->Append(IDM_SEEK_MODE, "Next Seek &Mode\t/");
     play->Append(IDM_PLAY_BEGINNING, "&Beginning\tHome");
+    play->Append(IDM_PLAY_END, "Jump t&o End\tEnd");
     play->Append(IDM_PLAY_JUMPTOTIME, "&Jump to Time...\tJ");
     play->Append(IDM_PLAY_RANDOM, "Jump to Ran&dom Point");
     play->Append(IDM_PLAY_REVERSE, "Re&verse\tShift+V");
@@ -400,6 +401,7 @@ void MainFrame::BuildAccelerators() {
         {N, 'E', IDM_PLAY_REPEAT_TOGGLE},
         {N, 'P', IDM_EFFECT_PRESETS},
         {N, WXK_HOME, IDM_PLAY_BEGINNING},
+        {N, WXK_END, IDM_PLAY_END},
         {N, 'J', IDM_PLAY_JUMPTOTIME},
         {N, 'L', IDM_PLAY_GOLIVE},
         // Bookmarks
@@ -817,6 +819,7 @@ void MainFrame::RunCommand(int id, int param) {
         case IDM_PLAY_REPEAT_TOGGLE: ToggleRepeatMode(); break;
         case IDM_EFFECT_PRESETS: ShowEffectPresetsMenu(); break;
         case IDM_PLAY_BEGINNING: SeekToPosition(0); break;
+        case IDM_PLAY_END: JumpToEnd(); break;
         case IDM_PLAY_JUMPTOTIME: ShowJumpToTimeDialog(); break;
         case IDM_PLAY_SEEKBACK: SeekBackOrForward(-1); break;
         case IDM_PLAY_SEEKFWD: SeekBackOrForward(1); break;

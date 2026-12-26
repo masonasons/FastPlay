@@ -41,6 +41,7 @@ bool g_isBusy = false;
 int g_selectedDevice = -1;
 std::wstring g_selectedDeviceName;  // Device name for persistent storage
 int g_rewindOnPauseMs = 0;
+int g_endJumpSeconds = 5;
 bool g_allowAmplify = false;
 bool g_rememberState = false;
 int g_rememberPosMinutes = 0;
@@ -191,6 +192,7 @@ const HotkeyAction g_hotkeyActions[] = {
     {IDM_SEEK_INCREASE, L"Next Seek Unit (or Faster Scrubbing)", L"NextSeekUnit"},
     {IDM_SEEK_MODE, L"Next Seek Mode", L"NextSeekMode"},
     {IDM_PLAY_RANDOM, L"Jump to Random Point", L"JumpToRandomPoint"},
+    {IDM_PLAY_END, L"Jump to End", L"JumpToEnd"},
     {IDM_SPEAK_SEEK, L"Speak Seek Unit", L"SpeakSeekUnit"},
     // Volume
     {IDM_PLAY_VOLUP, L"Volume Up", L"VolumeUp"},

@@ -40,6 +40,7 @@
 #define IDM_PLAY_GOLIVE     223
 #define IDM_PLAY_RANDOM     225
 #define IDM_PLAY_REVERSE    226
+#define IDM_PLAY_END        227
 #define IDM_FILE_LIBRARY    224
 #define IDM_EFFECT_PREV     230
 #define IDM_EFFECT_NEXT     231

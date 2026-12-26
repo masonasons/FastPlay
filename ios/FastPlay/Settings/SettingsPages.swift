@@ -101,6 +101,7 @@ enum SettingsPages {
                 toggle("Shuffle", "shuffle"),
                 choice("Repeat", "repeatMode", [("Off", 0), ("One", 1), ("All", 2)]),
                 number("Rewind on Pause", "rewindOnPauseMs", unit: "ms", 0...60000),
+                number("Jump to End Stops Before the End by", "endJumpSeconds", unit: "seconds", 0...3600),
                 choice("Volume Step", "volumeStepPercent",
                        [1, 2, 5, 10, 15, 20, 25].map { ("\($0)%", Double($0)) }),
             ]),

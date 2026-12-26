@@ -185,6 +185,7 @@ object Engine {
     val reverse: Boolean get() = Native.reverse()
     /** Somewhere at random in the file, said as a time. Not for live streams. */
     fun jumpToRandomPoint() = Native.jumpToRandomPoint()
+    fun jumpToEnd() = Native.jumpToEnd()
 
     // ---- Recording ----
 

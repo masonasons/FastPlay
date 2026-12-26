@@ -781,6 +781,19 @@ void JumpToRandomPoint() {
     UpdateStatusBar();
 }
 
+void JumpToEnd() {
+    if (!audio::IsLoaded() || g_isBusy || g_isLoading) return;
+    if (g_isLiveStream) {
+        GoLive();
+        return;
+    }
+    const double length = audio::Length();
+    if (length <= 0) return;
+    StopScrubbing();
+    JumpTo(std::max(0.0, length - g_endJumpSeconds));
+    UpdateStatusBar();
+}
+
 void GoLive() {
     double start, live;
     if (!g_isLiveStream || !audio::LiveRange(start, live)) return;
