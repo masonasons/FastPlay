@@ -45,6 +45,11 @@ static std::string ToLower(const std::string& str) {
     return result;
 }
 
+// Desktop Linux (Android defines __linux__ too)
+#if defined(__linux__) && !defined(__ANDROID__)
+#define FASTPLAY_UPDATE_LINUX
+#endif
+
 static bool Contains(const std::string& text, const char* part) {
     return text.find(part) != std::string::npos;
 }
@@ -55,7 +60,8 @@ struct ReleaseAssets {
     std::string installerUrl;
 };
 
-// Find this system's downloads in a release (a zip, and on Windows the installer)
+// Find this system's downloads in a release (a zip, on Linux a .tar.gz, and on
+// Windows the installer)
 static ReleaseAssets FindAssets(const std::string& releaseJson) {
     ReleaseAssets assets;
 
@@ -101,6 +107,16 @@ static ReleaseAssets FindAssets(const std::string& releaseJson) {
 #ifdef __APPLE__
         // The macOS app, zipped
         if (isMac && Contains(nameLower, ".zip")) assets.zipUrl = url;
+#elif defined(FASTPLAY_UPDATE_LINUX)
+        // The executable for this processor, in a .tar.gz
+#if defined(__x86_64__)
+        const char* arch = "linux-x64";
+#elif defined(__aarch64__)
+        const char* arch = "linux-arm64";
+#else
+        const char* arch = nullptr;  // none is built
+#endif
+        if (isLinux && arch && Contains(nameLower, arch) && Contains(nameLower, ".tar.gz")) assets.zipUrl = url;
 #else
         // Skip non-Windows platforms
         if (isMac || isLinux) continue;
@@ -172,6 +188,8 @@ UpdateInfo CheckForUpdates() {
     if (assets.zipUrl.empty() && assets.installerUrl.empty()) {
 #ifdef __APPLE__
         info.errorMessage = "No macOS download available for this release.";
+#elif defined(FASTPLAY_UPDATE_LINUX)
+        info.errorMessage = "No Linux download for this computer's processor in this release.";
 #else
         info.errorMessage = "No Windows download available for this release.";
 #endif

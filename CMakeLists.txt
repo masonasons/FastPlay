@@ -450,8 +450,7 @@ if(APPLE AND NOT FASTPLAY_IOS)
 elseif(NOT WIN32 AND NOT FASTPLAY_MOBILE)
     # Linux: GLib and GIO for the XDG folders, the desktop's file associations and
     # MPRIS (the media keys and the desktop's Now Playing), Speech Dispatcher for
-    # speech, inotify for watching folders, X11 key grabs for global hotkeys. No
-    # updater: the system's packages do that.
+    # speech, inotify for watching folders, X11 key grabs for global hotkeys.
     set(FASTPLAY_LINUX ON)
     list(APPEND FASTPLAY_SOURCES
         src/platform/file_assoc_linux.cpp
@@ -461,7 +460,7 @@ elseif(NOT WIN32 AND NOT FASTPLAY_MOBILE)
         src/platform/speech_linux.cpp
         src/platform/startup_linux.cpp
         src/platform/system_keys_linux.cpp
-        src/platform/updater_unsupported.cpp
+        src/platform/updater_linux.cpp
     )
     # MIDI output ports through the ALSA sequencer, if its headers are here
     # (alsa-lib-devel, libasound2-dev); without them, the built-in synthesizer only

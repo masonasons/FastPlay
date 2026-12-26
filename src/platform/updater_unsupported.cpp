@@ -1,5 +1,5 @@
-// Systems FastPlay cannot update itself on: updates are found and downloaded, but
-// installing them is left to the user.
+// Systems FastPlay does not update itself on (the phones, whose stores or the user
+// install updates).
 
 #include "updater.h"
 #include "updater_internal.h"
