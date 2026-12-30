@@ -200,8 +200,12 @@ elseif(FASTPLAY_ANDROID)
     target_link_options(fastplay_engine PRIVATE "LINKER:-z,max-page-size=16384")
     set_target_properties(fastplay_engine PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out)
 else()
-    find_package(CURL REQUIRED)
-    target_link_libraries(fastplay_engine PRIVATE CURL::libcurl)
+    # Linux: OpenSSL and curl built in from here (ci/tls/build.sh), not the system's
+    set(FASTPLAY_TLS_DIR "" CACHE PATH "Static OpenSSL and curl for the Linux engine library")
+    if(NOT FASTPLAY_TLS_DIR)
+        find_package(CURL REQUIRED)
+        target_link_libraries(fastplay_engine PRIVATE CURL::libcurl)
+    endif()
     if(APPLE)
         target_link_libraries(fastplay_engine PRIVATE
             ${FASTPLAY_FFMPEG_DIR}/lib/libavformat.a ${FASTPLAY_FFMPEG_DIR}/lib/libavcodec.a
@@ -213,12 +217,20 @@ else()
             BUILD_WITH_INSTALL_NAME_DIR TRUE)
     else()
         # FFmpeg's HTTPS goes through OpenSSL (ci/ffmpeg/build.sh linux)
-        find_package(OpenSSL REQUIRED)
+        if(FASTPLAY_TLS_DIR)
+            target_include_directories(fastplay_engine BEFORE PRIVATE ${FASTPLAY_TLS_DIR}/include)
+            target_compile_definitions(fastplay_engine PRIVATE FASTPLAY_BUNDLED_TLS CURL_STATICLIB)
+            set(FPE_TLS_LIBS ${FASTPLAY_TLS_DIR}/lib/libcurl.a
+                ${FASTPLAY_TLS_DIR}/lib/libssl.a ${FASTPLAY_TLS_DIR}/lib/libcrypto.a)
+        else()
+            find_package(OpenSSL REQUIRED)
+            set(FPE_TLS_LIBS OpenSSL::SSL OpenSSL::Crypto)
+        endif()
         target_link_libraries(fastplay_engine PRIVATE
             ${FASTPLAY_FFMPEG_DIR}/lib/libavformat.a ${FASTPLAY_FFMPEG_DIR}/lib/libavcodec.a
             ${FASTPLAY_FFMPEG_DIR}/lib/libswresample.a ${FASTPLAY_FFMPEG_DIR}/lib/libavutil.a
             ${FASTPLAY_FFMPEG_DIR}/lib/libcodec2.a
-            OpenSSL::SSL OpenSSL::Crypto z pthread dl m)
+            ${FPE_TLS_LIBS} z pthread dl m)
     endif()
     set_target_properties(fastplay_engine PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out)
 endif()

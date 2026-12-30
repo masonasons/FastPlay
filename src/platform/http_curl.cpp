@@ -7,6 +7,10 @@
 
 #include <cstdio>
 #include <mutex>
+#ifdef FASTPLAY_BUNDLED_TLS
+#include <cstdlib>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -42,6 +46,26 @@ int OnProgress(void* user, curl_off_t total, curl_off_t received, curl_off_t, cu
 }
 
 std::once_flag g_curlInit;
+
+#ifdef FASTPLAY_BUNDLED_TLS
+// A curl of our own does not know where this system keeps its certificates.
+// Null leaves it to OpenSSL: SSL_CERT_FILE, then /etc/ssl.
+const char* CertificateFile() {
+    static const char* const found = []() -> const char* {
+        if (std::getenv("SSL_CERT_FILE") || std::getenv("SSL_CERT_DIR")) return nullptr;
+        for (const char* path : {
+                 "/etc/ssl/certs/ca-certificates.crt",                 // Debian, Arch, Alpine
+                 "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",  // Fedora, RHEL
+                 "/etc/pki/tls/certs/ca-bundle.crt",
+                 "/etc/ssl/ca-bundle.pem",                             // openSUSE
+                 "/etc/ssl/cert.pem"}) {
+            if (access(path, R_OK) == 0) return path;
+        }
+        return nullptr;
+    }();
+    return found;
+}
+#endif
 
 }  // namespace
 
@@ -80,6 +104,11 @@ HttpResult HttpGet(const std::wstring& url, const HttpOptions& options) {
     curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &transfer);
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, options.progress ? 0L : 1L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+#ifdef FASTPLAY_BUNDLED_TLS
+    if (const char* certificates = CertificateFile()) {
+        curl_easy_setopt(curl, CURLOPT_CAINFO, certificates);
+    }
+#endif
     if (options.timeoutMs) {
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(options.timeoutMs));
         // A stalled transfer (under 1 byte/s for the timeout) is abandoned.

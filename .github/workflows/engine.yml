@@ -14,6 +14,7 @@ on:
       - 'cmake/**'
       - 'CMakeLists.txt'
       - 'ci/ffmpeg/**'
+      - 'ci/tls/**'
       - 'download-deps.*'
       - '.github/workflows/engine.yml'
   workflow_dispatch:
@@ -188,7 +189,7 @@ jobs:
           path: fastplay-engine-ios.zip
 
   # The oldest supported Ubuntu, so the library loads on any distribution at
-  # least as new (glibc, libstdc++, and OpenSSL 3, which newer ones keep beside 4)
+  # least as new (glibc and libstdc++). OpenSSL and curl are inside it (ci/tls).
   linux:
     strategy:
       # One architecture failing should not cancel the other's build.
@@ -222,14 +223,41 @@ jobs:
           chmod +x download-deps.sh
           JOBS="$(nproc)" ./download-deps.sh
 
+      - name: Cache OpenSSL and curl
+        id: tls-cache
+        uses: actions/cache@v4
+        with:
+          path: tls
+          key: tls-linux-${{ matrix.arch }}-ubuntu-22.04-${{ hashFiles('ci/tls/build.sh') }}
+
+      - name: Build OpenSSL and curl
+        if: steps.tls-cache.outputs.cache-hit != 'true'
+        run: JOBS="$(nproc)" bash ci/tls/build.sh tls
+
+      - name: HTTPS works with them
+        run: |
+          gcc -Itls/include -Iffmpeg/include ci/tls/check.c -o tls-check \
+            ffmpeg/lib/libavformat.a ffmpeg/lib/libavcodec.a ffmpeg/lib/libswresample.a \
+            ffmpeg/lib/libavutil.a ffmpeg/lib/libcodec2.a \
+            tls/lib/libcurl.a tls/lib/libssl.a tls/lib/libcrypto.a -lz -lpthread -ldl -lm
+          ./tls-check
+
       - name: Build the library
         run: |
-          cmake -S . -B build-engine -DFASTPLAY_ENGINE_LIBRARY=ON -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build-engine -DFASTPLAY_ENGINE_LIBRARY=ON -DCMAKE_BUILD_TYPE=Release \
+            -DFASTPLAY_TLS_DIR="$PWD/tls"
           cmake --build build-engine --parallel "$(nproc)"
           strip --strip-unneeded build-engine/out/libfastplay_engine.so
           # Only the fpe_ functions are visible from outside
           nm -D --defined-only build-engine/out/libfastplay_engine.so | awk '{print $3}' \
             | grep -v '^fpe_' && exit 1 || true
+
+      # This machine has every development package, so ask one that has nothing
+      - name: It loads on a system with no OpenSSL or curl
+        run: |
+          docker run --rm -v "$PWD/build-engine/out:/engine:ro" debian:12-slim \
+            ldd -r /engine/libfastplay_engine.so | tee needs.txt
+          ! grep -E 'not found|undefined|libssl|libcrypto|libcurl' needs.txt
 
       - name: Package
         run: |
