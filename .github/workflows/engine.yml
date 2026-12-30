@@ -190,7 +190,16 @@ jobs:
   # The oldest supported Ubuntu, so the library loads on any distribution at
   # least as new (glibc, libstdc++, and OpenSSL 3, which newer ones keep beside 4)
   linux:
-    runs-on: ubuntu-22.04
+    strategy:
+      # One architecture failing should not cancel the other's build.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
@@ -206,7 +215,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ffmpeg
-          key: ffmpeg-linux-x64-ubuntu-22.04-${{ hashFiles('ci/ffmpeg/**') }}
+          key: ffmpeg-linux-${{ matrix.arch }}-ubuntu-22.04-${{ hashFiles('ci/ffmpeg/**') }}
 
       - name: Download dependencies
         run: |
@@ -227,12 +236,12 @@ jobs:
           mkdir -p pkg/include/fastplay_engine pkg/lib
           cp include/fastplay_engine/fastplay_engine.h pkg/include/fastplay_engine/
           cp build-engine/out/libfastplay_engine.so pkg/lib/
-          (cd pkg && zip -r ../fastplay-engine-linux-x64.zip .)
+          (cd pkg && zip -r ../fastplay-engine-linux-${{ matrix.arch }}.zip .)
 
       - uses: actions/upload-artifact@v4
         with:
-          name: engine-linux
-          path: fastplay-engine-linux-x64.zip
+          name: engine-linux-${{ matrix.arch }}
+          path: fastplay-engine-linux-${{ matrix.arch }}.zip
 
   android:
     runs-on: ubuntu-latest
