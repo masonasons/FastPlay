@@ -143,7 +143,7 @@ endif()
 # One header, compiled once by src/audio/miniaudio.c.
 FetchContent_Declare(miniaudio
     GIT_REPOSITORY https://github.com/mackron/miniaudio.git
-    GIT_TAG 0.11.25
+    GIT_TAG 0.11.26
     GIT_SHALLOW TRUE
 )
 FetchContent_GetProperties(miniaudio)

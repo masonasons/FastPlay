@@ -1,4 +1,4 @@
-# miniaudio 0.11.25 assumes a surround layout when Core Audio cannot supply one.
+# miniaudio 0.11.26 assumes a surround layout when Core Audio cannot supply one.
 # Aggregate devices still expose every hardware channel, even when Audio MIDI
 # Setup assigns just two of them to stereo. Honor that assignment before the
 # converter is built, on both initial open and automatic default-device reroute.
