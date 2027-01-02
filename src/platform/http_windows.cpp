@@ -47,6 +47,10 @@ HttpResult HttpGet(const std::wstring& startUrl, const HttpOptions& options) {
     }
     if (!authHeader.empty()) extraHeaders += authHeader + L"\r\n";
 
+    const wchar_t* verb = options.postBody.empty() ? L"GET" : L"POST";
+    void* postData = options.postBody.empty() ? nullptr : const_cast<char*>(options.postBody.data());
+    DWORD postSize = static_cast<DWORD>(options.postBody.size());
+
     HINTERNET hInternet = InternetOpenW(Utf8ToWide(UserAgent()).c_str(), INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
     if (!hInternet) {
         Fail(result);
@@ -93,7 +97,7 @@ HttpResult HttpGet(const std::wstring& startUrl, const HttpOptions& options) {
             break;
         }
 
-        HINTERNET hRequest = HttpOpenRequestW(hConnect, L"GET", object.c_str(), nullptr, nullptr, nullptr, flags, 0);
+        HINTERNET hRequest = HttpOpenRequestW(hConnect, verb, object.c_str(), nullptr, nullptr, nullptr, flags, 0);
         if (!hRequest) {
             Fail(result);
             InternetCloseHandle(hConnect);
@@ -107,13 +111,13 @@ HttpResult HttpGet(const std::wstring& startUrl, const HttpOptions& options) {
                                    HTTP_ADDREQ_FLAG_ADD | HTTP_ADDREQ_FLAG_REPLACE);
         }
 
-        BOOL sent = HttpSendRequestW(hRequest, nullptr, 0, nullptr, 0);
+        BOOL sent = HttpSendRequestW(hRequest, nullptr, 0, postData, postSize);
         // If the server still challenges (Digest/NTLM realm), resend once so
         // WinInet can answer with the InternetConnect credentials.
         if (sent && (!options.username.empty() || !options.password.empty())) {
             DWORD status = 0, sz = sizeof(status);
             HttpQueryInfoW(hRequest, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &sz, nullptr);
-            if (status == HTTP_STATUS_DENIED) sent = HttpSendRequestW(hRequest, nullptr, 0, nullptr, 0);
+            if (status == HTTP_STATUS_DENIED) sent = HttpSendRequestW(hRequest, nullptr, 0, postData, postSize);
         }
         if (!sent) {
             Fail(result);
