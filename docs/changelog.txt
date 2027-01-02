@@ -78,6 +78,7 @@ Fix focus being lost when an error message appears on top of an open dialog (e.g
 Replace the file types options tab with a single "Register all supported file types" checkbox on the playback tab. When enabled, all formats are registered on startup.
 Expand supported file associations to include MP1, MP2, MP4, WMV, M4R, AIF, RMI, KAR, DFF, DSF, CDA, ALAC, and tracker formats (MOD, S3M, XM, IT, MTM, UMX).
 Add song history. Stream metadata (song titles from internet radio) is now captured into a persistent database across all stations. Open the list with Ctrl+Shift+H or File > Song History. The dialog shows the last 100 songs with date and time, and has Copy and Close buttons. Press Ctrl+C to copy the selected song to the clipboard.
+YouTube videos start playing sooner: FastPlay asks YouTube for the audio itself, in about a second, where yt-dlp takes several. Videos with dubbed soundtracks stream in their original language rather than being downloaded first. yt-dlp still gets the videos this does not work for (age-restricted ones, for example), as well as searches, lists and downloads.
 
 0.6.5
 Speech now properly handles Unicode/UTF-8 text, so song titles and tags with non-ASCII characters are spoken correctly.

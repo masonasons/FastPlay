@@ -60,8 +60,9 @@ bool YouTubeGetListContents(const std::wstring& listUrl, std::vector<YouTubeResu
                             std::wstring& error, const YouTubeStatus& status = nullptr);
 
 // Get a video ready to play: its audio stream, or where YouTube offers none, its
-// audio downloaded (kept for a week). Managed mode downloads yt-dlp and deno on
-// first use; installed mode uses the tools selected in Settings > YouTube.
+// audio downloaded (kept for a week). yt-dlp is used only for what FastPlay cannot
+// get from YouTube itself: managed mode downloads it and deno on first use;
+// installed mode uses the tools selected in Settings > YouTube.
 bool YouTubePrepare(const std::wstring& videoId, YouTubeMedia& media, std::wstring& error,
                     const YouTubeStatus& status = nullptr);
 

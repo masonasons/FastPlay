@@ -15,6 +15,9 @@
 struct HttpOptions {
     // Extra request headers, one "Name: value" per entry.
     std::vector<std::wstring> headers;
+    // Sent as a POST request with this body when not empty. Desktop only: the phones'
+    // HttpGet does not send it.
+    std::string postBody;
     // Credentials for protected feeds: sent up front as Basic authentication, and
     // used once more if the server still asks.
     std::wstring username;
